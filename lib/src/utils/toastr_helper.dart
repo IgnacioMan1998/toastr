@@ -23,22 +23,25 @@ import '../services/toastr_service.dart';
 class Toastr {
   static final ToastrService _service = ToastrService.instance;
 
-  /// Default configuration used as base for all toastrs.
-  ///
-  /// Use [configure] to change global defaults safely.
-  static ToastrConfig _defaultConfig = const ToastrConfig(
+  static const ToastrConfig _initialDefaultConfig = ToastrConfig(
     type: ToastrType.info,
     message: '',
     position: ToastrPosition.bottomCenter,
     duration: Duration(seconds: 5),
     showDuration: Duration(milliseconds: 300),
-    hideDuration: Duration(milliseconds: 1000),
+    hideDuration: Duration(milliseconds: 400),
     showMethod: ToastrShowMethod.fadeIn,
     hideMethod: ToastrHideMethod.fadeOut,
     showProgressBar: false,
     showCloseButton: false,
     preventDuplicates: false,
   );
+
+  /// Default configuration used as base for all toastrs.
+  ///
+  /// Use [configure] to change global defaults safely, or [resetConfig] to
+  /// restore the initial defaults.
+  static ToastrConfig _defaultConfig = _initialDefaultConfig;
 
   /// Returns the current default configuration (read-only).
   static ToastrConfig get defaultConfig => _defaultConfig;
@@ -53,8 +56,7 @@ class Toastr {
   /// [ToastrConfig].
   static ToastrConfig _presetConfig(
     ToastrType type,
-    String message,
-    {
+    String message, {
     String? title,
     Duration? duration,
     ToastrPosition? position,
@@ -169,47 +171,83 @@ class Toastr {
 
   /// Show a success toastr. Returns the toast ID.
   static String success(String message,
-          {String? title, Duration? duration, ToastrPosition? position,
-          bool? showProgressBar, bool? showCloseButton,
-          bool? preventDuplicates, VoidCallback? onTap,
+          {String? title,
+          Duration? duration,
+          ToastrPosition? position,
+          bool? showProgressBar,
+          bool? showCloseButton,
+          bool? preventDuplicates,
+          VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
-      _showPreset(ToastrType.success, message, title: title, duration: duration,
-          position: position, showProgressBar: showProgressBar,
-          showCloseButton: showCloseButton, preventDuplicates: preventDuplicates,
-          onTap: onTap, onDismiss: onDismiss);
+      _showPreset(ToastrType.success, message,
+          title: title,
+          duration: duration,
+          position: position,
+          showProgressBar: showProgressBar,
+          showCloseButton: showCloseButton,
+          preventDuplicates: preventDuplicates,
+          onTap: onTap,
+          onDismiss: onDismiss);
 
   /// Show an error toastr. Returns the toast ID.
   static String error(String message,
-          {String? title, Duration? duration, ToastrPosition? position,
-          bool? showProgressBar, bool? showCloseButton,
-          bool? preventDuplicates, VoidCallback? onTap,
+          {String? title,
+          Duration? duration,
+          ToastrPosition? position,
+          bool? showProgressBar,
+          bool? showCloseButton,
+          bool? preventDuplicates,
+          VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
-      _showPreset(ToastrType.error, message, title: title, duration: duration,
-          position: position, showProgressBar: showProgressBar,
-          showCloseButton: showCloseButton, preventDuplicates: preventDuplicates,
-          onTap: onTap, onDismiss: onDismiss);
+      _showPreset(ToastrType.error, message,
+          title: title,
+          duration: duration,
+          position: position,
+          showProgressBar: showProgressBar,
+          showCloseButton: showCloseButton,
+          preventDuplicates: preventDuplicates,
+          onTap: onTap,
+          onDismiss: onDismiss);
 
   /// Show a warning toastr. Returns the toast ID.
   static String warning(String message,
-          {String? title, Duration? duration, ToastrPosition? position,
-          bool? showProgressBar, bool? showCloseButton,
-          bool? preventDuplicates, VoidCallback? onTap,
+          {String? title,
+          Duration? duration,
+          ToastrPosition? position,
+          bool? showProgressBar,
+          bool? showCloseButton,
+          bool? preventDuplicates,
+          VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
-      _showPreset(ToastrType.warning, message, title: title, duration: duration,
-          position: position, showProgressBar: showProgressBar,
-          showCloseButton: showCloseButton, preventDuplicates: preventDuplicates,
-          onTap: onTap, onDismiss: onDismiss);
+      _showPreset(ToastrType.warning, message,
+          title: title,
+          duration: duration,
+          position: position,
+          showProgressBar: showProgressBar,
+          showCloseButton: showCloseButton,
+          preventDuplicates: preventDuplicates,
+          onTap: onTap,
+          onDismiss: onDismiss);
 
   /// Show an info toastr. Returns the toast ID.
   static String info(String message,
-          {String? title, Duration? duration, ToastrPosition? position,
-          bool? showProgressBar, bool? showCloseButton,
-          bool? preventDuplicates, VoidCallback? onTap,
+          {String? title,
+          Duration? duration,
+          ToastrPosition? position,
+          bool? showProgressBar,
+          bool? showCloseButton,
+          bool? preventDuplicates,
+          VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
-      _showPreset(ToastrType.info, message, title: title, duration: duration,
-          position: position, showProgressBar: showProgressBar,
-          showCloseButton: showCloseButton, preventDuplicates: preventDuplicates,
-          onTap: onTap, onDismiss: onDismiss);
+      _showPreset(ToastrType.info, message,
+          title: title,
+          duration: duration,
+          position: position,
+          showProgressBar: showProgressBar,
+          showCloseButton: showCloseButton,
+          preventDuplicates: preventDuplicates,
+          onTap: onTap,
+          onDismiss: onDismiss);
 
   /// Show a loading toastr with an animated spinner.
   ///
@@ -222,12 +260,18 @@ class Toastr {
   /// Toastr.dismiss(id);
   /// ```
   static String loading(String message,
-          {String? title, ToastrPosition? position, bool? showCloseButton,
-          VoidCallback? onTap, VoidCallback? onDismiss}) =>
+          {String? title,
+          ToastrPosition? position,
+          bool? showCloseButton,
+          VoidCallback? onTap,
+          VoidCallback? onDismiss}) =>
       _service.show(
-        _presetConfig(ToastrType.loading, message, title: title,
-                position: position, showCloseButton: showCloseButton,
-                onTap: onTap, onDismiss: onDismiss)
+        _presetConfig(ToastrType.loading, message,
+                title: title,
+                position: position,
+                showCloseButton: showCloseButton,
+                onTap: onTap,
+                onDismiss: onDismiss)
             .copyWith(
           duration: const Duration(days: 365),
           showProgressBar: false,
@@ -238,14 +282,23 @@ class Toastr {
 
   /// Show a blank toastr (plain text, no icon). Returns the toast ID.
   static String blank(String message,
-          {String? title, Duration? duration, ToastrPosition? position,
-          bool? showProgressBar, bool? showCloseButton,
-          bool? preventDuplicates, VoidCallback? onTap,
+          {String? title,
+          Duration? duration,
+          ToastrPosition? position,
+          bool? showProgressBar,
+          bool? showCloseButton,
+          bool? preventDuplicates,
+          VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
-      _showPreset(ToastrType.blank, message, title: title, duration: duration,
-          position: position, showProgressBar: showProgressBar,
-          showCloseButton: showCloseButton, preventDuplicates: preventDuplicates,
-          onTap: onTap, onDismiss: onDismiss);
+      _showPreset(ToastrType.blank, message,
+          title: title,
+          duration: duration,
+          position: position,
+          showProgressBar: showProgressBar,
+          showCloseButton: showCloseButton,
+          preventDuplicates: preventDuplicates,
+          onTap: onTap,
+          onDismiss: onDismiss);
 
   /// Show a toast that automatically tracks a [Future].
   ///
@@ -299,7 +352,7 @@ class Toastr {
         ),
       );
       return result;
-    } catch (e) {
+    } on Object catch (e) {
       final errorMsg = errorBuilder?.call(e) ?? error;
       _service.update(
         toastId,
@@ -429,5 +482,16 @@ class Toastr {
     if (queueStrategy != null) {
       _service.queueStrategy = queueStrategy;
     }
+  }
+
+  /// Resets global configuration and queue settings back to their defaults.
+  ///
+  /// This also clears nullable overrides such as `margin`, `borderRadius`,
+  /// `iconTheme`, `titleStyle`, and `messageStyle`.
+  static void resetConfig() {
+    _defaultConfig = _initialDefaultConfig;
+    _service
+      ..maxVisible = 1
+      ..queueStrategy = ToastrQueueStrategy.queue;
   }
 }

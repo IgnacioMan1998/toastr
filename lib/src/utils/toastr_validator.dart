@@ -4,29 +4,29 @@ import '../models/toastr_type.dart';
 
 /// Security limit configuration for toastr notifications.
 class ToastrSecurityConfig {
-  /// Número máximo de notificaciones activas simultáneamente
+  /// Maximum number of simultaneously active notifications.
   static const int maxActiveNotifications = 10;
 
-  /// Longitud máxima permitida para mensajes
+  /// Maximum allowed length for notification messages.
   static const int maxMessageLength = 500;
 
-  /// Longitud máxima permitida para títulos
+  /// Maximum allowed length for notification titles.
   static const int maxTitleLength = 100;
 
-  /// Duración máxima permitida para una notificación
+  /// Maximum allowed display duration for a notification.
   static const Duration maxDuration = Duration(minutes: 5);
 
-  /// Duración mínima permitida para una notificación
+  /// Minimum allowed display duration for a notification.
   static const Duration minDuration = Duration(milliseconds: 100);
 
-  /// Duración máxima para animaciones
+  /// Maximum allowed duration for enter/exit animations.
   static const Duration maxAnimationDuration = Duration(seconds: 2);
 
-  /// Patrones considerados potencialmente peligrosos
+  /// Patterns considered potentially dangerous (HTML/script injection).
   static final List<RegExp> _dangerousPatterns = [
     RegExp(r'<script[^>]*>.*?</script>', caseSensitive: false),
     RegExp(r'javascript:', caseSensitive: false),
-    RegExp(r'on\w+\s*=', caseSensitive: false),
+    RegExp(r'<[^>]*\bon\w+\s*=', caseSensitive: false),
     RegExp(r'<iframe[^>]*>', caseSensitive: false),
     RegExp(r'<object[^>]*>', caseSensitive: false),
     RegExp(r'<embed[^>]*>', caseSensitive: false),
@@ -34,22 +34,22 @@ class ToastrSecurityConfig {
     RegExp(r'data:text/html', caseSensitive: false),
   ];
 
-  /// Verifica si un texto contiene patrones peligrosos
+  /// Returns whether [text] contains any potentially dangerous patterns.
   static bool containsDangerousPattern(String text) =>
       _dangerousPatterns.any((pattern) => pattern.hasMatch(text));
 }
 
 /// Utility class for validating toastr configurations and inputs with security
 class ToastrValidator {
-  /// Sanitiza texto para prevenir XSS
+  /// Sanitizes text to strip potentially dangerous HTML and script constructs.
   static String sanitizeHtml(String input) {
-    // Remover protocolos peligrosos
+    // Remove dangerous protocols
     var cleaned = input.replaceAll(
       RegExp(r'javascript\s*:', caseSensitive: false),
       '',
     );
 
-    // Remover eventos inline completos con cualquier contenido
+    // Remove inline HTML event handlers
     cleaned = cleaned.replaceAll(
       RegExp(r'on\w+\s*=\s*"[^"]*"', caseSensitive: false),
       '',
@@ -59,7 +59,7 @@ class ToastrValidator {
       '',
     );
 
-    // Remover tags peligrosos completamente incluido su contenido
+    // Remove dangerous HTML tags and their contents
     cleaned = cleaned.replaceAll(
       RegExp(
         r'<(script|iframe|object|embed|form|input|link|meta)[^>]*>.*?</(script|iframe|object|embed|form|input|link|meta)>',
@@ -185,12 +185,14 @@ class ToastrValidator {
       throw ArgumentError('Message cannot be empty after sanitization');
     }
 
-    // Ensure duration is within safe limits
+    // Ensure duration is within safe limits (loading toasts are exempt)
     Duration safeDuration = duration ?? const Duration(seconds: 5);
-    if (safeDuration < ToastrSecurityConfig.minDuration) {
-      safeDuration = ToastrSecurityConfig.minDuration;
-    } else if (safeDuration > ToastrSecurityConfig.maxDuration) {
-      safeDuration = ToastrSecurityConfig.maxDuration;
+    if (type != ToastrType.loading) {
+      if (safeDuration < ToastrSecurityConfig.minDuration) {
+        safeDuration = ToastrSecurityConfig.minDuration;
+      } else if (safeDuration > ToastrSecurityConfig.maxDuration) {
+        safeDuration = ToastrSecurityConfig.maxDuration;
+      }
     }
 
     // Use base config or create safe defaults

@@ -23,10 +23,17 @@ enum ToastrQueueStrategy {
 
 /// Internal model for an active or queued toast.
 class _ToastEntry {
-  _ToastEntry({required this.id, required this.config});
+  _ToastEntry({required this.id, required this.config})
+      : remaining = config.duration;
+
   final String id;
   ToastrConfig config;
   Timer? timer;
+  Duration remaining;
+  DateTime? timerStartedAt;
+  bool isPausedByHover = false;
+  bool isDismissing = false;
+  bool dismissNotified = false;
 }
 
 /// Service to manage and display toastr notifications with stacking,
@@ -63,17 +70,13 @@ class ToastrService with WidgetsBindingObserver {
   OverlayEntry? _containerEntry;
   bool _containerEntryWasMounted = false;
 
-  // Fix 3: cache the OverlayState to avoid a full tree traversal on every show().
   WeakReference<OverlayState>? _cachedOverlay;
 
   bool _isAppInBackground = false;
-  final Map<String, Duration> _pausedTimerRemaining = {};
-  final Map<String, DateTime> _timerStartTimes = {};
 
   int _notificationCount = 0;
   DateTime _lastResetTime = DateTime.now();
 
-  // Fix 2: monotonic counter for collision-free IDs.
   int _idCounter = 0;
 
   bool _lifecycleRegistered = false;
@@ -95,42 +98,70 @@ class ToastrService with WidgetsBindingObserver {
     }
   }
 
-  void _pauseAllTimers() {
-    _isAppInBackground = true;
-    final now = DateTime.now();
-    for (final entry in _activeToasts) {
-      if (entry.timer != null && entry.timer!.isActive) {
-        entry.timer!.cancel();
-        final startTime = _timerStartTimes[entry.id];
-        if (startTime != null) {
-          final elapsed = now.difference(startTime);
-          final remaining = entry.config.duration - elapsed;
-          if (remaining > Duration.zero) {
-            _pausedTimerRemaining[entry.id] = remaining;
-          }
-        }
+  void _pauseEntryTimer(_ToastEntry entry) {
+    final timer = entry.timer;
+    if (timer != null && timer.isActive) {
+      timer.cancel();
+      final startTime = entry.timerStartedAt;
+      if (startTime != null) {
+        final elapsed = DateTime.now().difference(startTime);
+        final updated = entry.remaining - elapsed;
+        entry
+          ..timer = null
+          ..remaining = updated > Duration.zero ? updated : Duration.zero
+          ..timerStartedAt = null;
+      } else {
+        entry.timer = null;
       }
     }
+  }
+
+  void _pauseAllTimers() {
+    _isAppInBackground = true;
+    for (final entry in _activeToasts) {
+      if (!entry.isDismissing) {
+        _pauseEntryTimer(entry);
+      }
+    }
+    _refreshContainer();
   }
 
   void _resumeAllTimers() {
     _isAppInBackground = false;
-    for (final entry in _activeToasts) {
-      final remaining = _pausedTimerRemaining.remove(entry.id);
-      if (remaining != null && entry.config.type != ToastrType.loading) {
-        _startAutoDismissTimer(entry, duration: remaining);
+    for (final entry in List<_ToastEntry>.of(_activeToasts)) {
+      if (!entry.isDismissing &&
+          !entry.isPausedByHover &&
+          entry.config.type != ToastrType.loading) {
+        _startAutoDismissTimer(entry);
       }
     }
+    _refreshContainer();
   }
+
+  bool _isToastPaused(_ToastEntry entry) =>
+      _isAppInBackground || entry.isPausedByHover;
 
   /// Finds the app's [OverlayState] by traversing the element tree.
   ///
   /// The result is cached via [WeakReference] to avoid a full tree walk on
-  /// every [show] call. The cache is invalidated automatically when the
-  /// [OverlayState] is unmounted.
-  OverlayState get _overlay {
+  /// every [show] call. Returns `null` gracefully if called before the first
+  /// frame or when no [Overlay] exists in the widget tree.
+  OverlayState? _findOverlay() {
     final cached = _cachedOverlay?.target;
     if (cached != null && cached.mounted) return cached;
+
+    final rootElement = WidgetsBinding.instance.rootElement;
+    if (rootElement == null) {
+      assert(() {
+        debugPrint(
+          'Toastr: No root element found. '
+          'Ensure you call toastr methods after the app has been built '
+          '(e.g. after the first frame).',
+        );
+        return true;
+      }());
+      return null;
+    }
 
     OverlayState? overlay;
     void visitor(Element element) {
@@ -142,25 +173,27 @@ class ToastrService with WidgetsBindingObserver {
       }
     }
 
-    final rootElement = WidgetsBinding.instance.rootElement;
-    assert(
-      rootElement != null,
-      'Toastr: No root element found. '
-      'Ensure you call toastr methods after the app has been built '
-      '(e.g. after the first frame).',
-    );
-    rootElement!.visitChildren(visitor);
-    assert(
-      overlay != null,
-      'Toastr: No Overlay found in the widget tree. '
-      'Ensure your app uses MaterialApp, CupertinoApp, or has an Overlay widget.',
-    );
+    rootElement.visitChildren(visitor);
+    if (overlay == null) {
+      assert(() {
+        debugPrint(
+          'Toastr: No Overlay found in the widget tree. '
+          'Ensure your app uses MaterialApp, CupertinoApp, or has an Overlay widget.',
+        );
+        return true;
+      }());
+      return null;
+    }
+
     _cachedOverlay = WeakReference(overlay!);
-    return overlay!;
+    return overlay;
   }
 
-  void _ensureContainerInserted() {
-    if (_containerEntry != null) return;
+  bool _ensureContainerInserted() {
+    if (_containerEntry != null) return true;
+    final overlay = _findOverlay();
+    if (overlay == null) return false;
+
     final entry = OverlayEntry(
       builder: (_) => _ToastrContainer(service: this),
     );
@@ -171,7 +204,8 @@ class ToastrService with WidgetsBindingObserver {
     });
     _containerEntry = entry;
     _containerEntryWasMounted = false;
-    _overlay.insert(entry);
+    overlay.insert(entry);
+    return true;
   }
 
   /// Discards notifications owned by an overlay that has been unmounted.
@@ -190,8 +224,6 @@ class ToastrService with WidgetsBindingObserver {
     _activeToasts.clear();
     _queuedToasts.clear();
     _duplicateKeys.clear();
-    _timerStartTimes.clear();
-    _pausedTimerRemaining.clear();
     _containerEntry = null;
     _containerEntryWasMounted = false;
     _cachedOverlay = null;
@@ -209,9 +241,24 @@ class ToastrService with WidgetsBindingObserver {
     _containerEntry?.markNeedsBuild();
   }
 
+  void _notifyDismissed(_ToastEntry entry) {
+    if (entry.dismissNotified) return;
+    entry.dismissNotified = true;
+    entry.config.onDismiss?.call();
+  }
+
+  void _dequeueNextIfPossible() {
+    while (_queuedToasts.isNotEmpty && activeCount < maxVisible) {
+      final next = _queuedToasts.removeAt(0);
+      _showToast(next);
+    }
+  }
+
   /// Show a toastr notification with the given configuration.
   ///
-  /// Returns a unique toast ID that can be used to [dismiss] or [update] it.
+  /// Returns a unique toast ID that can be used to [dismiss] or [update] it,
+  /// or an empty string if the toast was ignored (rate-limited, duplicate,
+  /// dropped by queue strategy, or no [Overlay] is available).
   String show(ToastrConfig config) {
     _ensureLifecycleRegistered();
     _discardUnmountedOverlayState();
@@ -236,13 +283,17 @@ class ToastrService with WidgetsBindingObserver {
       return '';
     }
 
+    if (_containerEntry == null && _findOverlay() == null) {
+      return '';
+    }
+
     final toastId = 'toast_${_idCounter++}';
     final entry = _ToastEntry(id: toastId, config: secureConfig);
 
-    if (_activeToasts.length >= ToastrSecurityConfig.maxActiveNotifications) {
+    if (activeCount >= ToastrSecurityConfig.maxActiveNotifications) {
       _removeOldestToast(showNext: false);
       _showToast(entry);
-    } else if (_activeToasts.length < maxVisible) {
+    } else if (activeCount < maxVisible) {
       _showToast(entry);
     } else {
       switch (queueStrategy) {
@@ -268,63 +319,108 @@ class ToastrService with WidgetsBindingObserver {
   }
 
   void _showToast(_ToastEntry entry) {
+    if (!_ensureContainerInserted()) return;
     _activeToasts.add(entry);
-    _ensureContainerInserted();
     _refreshContainer();
-
-    if (entry.config.type != ToastrType.loading && !_isAppInBackground) {
-      _startAutoDismissTimer(entry);
-    }
+    _startAutoDismissTimer(entry);
   }
 
-  void _startAutoDismissTimer(_ToastEntry entry, {Duration? duration}) {
+  void _startAutoDismissTimer(_ToastEntry entry) {
     entry.timer?.cancel();
-    final d = duration ?? entry.config.duration;
-    _timerStartTimes[entry.id] = DateTime.now();
-    entry.timer = Timer(d, () {
-      removeToast(entry.id);
-    });
+
+    if (entry.config.type == ToastrType.loading ||
+        entry.isDismissing ||
+        _isAppInBackground ||
+        entry.isPausedByHover) {
+      entry.timer = null;
+      return;
+    }
+
+    if (entry.remaining <= Duration.zero) {
+      entry.timer = null;
+      dismiss(entry.id);
+      return;
+    }
+
+    entry
+      ..timerStartedAt = DateTime.now()
+      ..timer = Timer(entry.remaining, () {
+        dismiss(entry.id);
+      });
   }
 
-  /// Called when a toast should be removed (timer or widget dismiss).
+  /// Immediately removes a toast from the active list without waiting for an
+  /// exit animation.
   void removeToast(String toastId, {bool showNext = true}) {
     final idx = _activeToasts.indexWhere((e) => e.id == toastId);
     if (idx == -1) return;
 
     final entry = _activeToasts.removeAt(idx);
     entry.timer?.cancel();
-    _timerStartTimes.remove(toastId);
-    _pausedTimerRemaining.remove(toastId);
 
     if (entry.config.preventDuplicates) {
       _duplicateKeys.remove(entry.config.key);
     }
+    _notifyDismissed(entry);
 
-    if (showNext &&
-        _queuedToasts.isNotEmpty &&
-        _activeToasts.length < maxVisible) {
-      final next = _queuedToasts.removeAt(0);
-      _showToast(next);
+    if (showNext) {
+      _dequeueNextIfPossible();
     }
 
     _refreshContainer();
     _removeContainerIfEmpty();
   }
 
-  /// Dismiss a specific toast by its [id].
+  void _completeRemoval(String toastId) {
+    final idx = _activeToasts.indexWhere((e) => e.id == toastId);
+    if (idx == -1) return;
+
+    final entry = _activeToasts.removeAt(idx);
+    entry.timer?.cancel();
+
+    if (entry.config.preventDuplicates) {
+      _duplicateKeys.remove(entry.config.key);
+    }
+    _notifyDismissed(entry);
+
+    _dequeueNextIfPossible();
+    _refreshContainer();
+    _removeContainerIfEmpty();
+  }
+
+  /// Dismiss a specific toast by its [id], playing its exit animation if it is
+  /// currently displayed.
   void dismiss(String id) {
     if (id.isEmpty) return;
+
     final activeIdx = _activeToasts.indexWhere((e) => e.id == id);
     if (activeIdx != -1) {
-      removeToast(id);
+      final entry = _activeToasts[activeIdx];
+      if (entry.isDismissing) return;
+
+      entry.timer?.cancel();
+      entry
+        ..isDismissing = true
+        ..timer = null
+        ..timerStartedAt = null;
+
+      if (entry.config.preventDuplicates) {
+        _duplicateKeys.remove(entry.config.key);
+      }
+      _notifyDismissed(entry);
+
+      _dequeueNextIfPossible();
+      _refreshContainer();
       return;
     }
+
     final queuedIdx = _queuedToasts.indexWhere((e) => e.id == id);
     if (queuedIdx != -1) {
       final entry = _queuedToasts.removeAt(queuedIdx);
       if (entry.config.preventDuplicates) {
         _duplicateKeys.remove(entry.config.key);
       }
+      _notifyDismissed(entry);
       _removeContainerIfEmpty();
     }
   }
@@ -334,21 +430,29 @@ class ToastrService with WidgetsBindingObserver {
     if (id.isEmpty) return '';
 
     final secureConfig = _sanitizeConfig(config);
-    final idx = _activeToasts.indexWhere((e) => e.id == id);
+    final idx = _activeToasts.indexWhere((e) => e.id == id && !e.isDismissing);
     if (idx == -1) return '';
 
-    _activeToasts[idx].timer?.cancel();
-    _timerStartTimes.remove(id);
-    _activeToasts[idx].config = secureConfig;
+    final entry = _activeToasts[idx];
+    if (entry.config.preventDuplicates) {
+      _duplicateKeys.remove(entry.config.key);
+    }
 
+    entry.timer?.cancel();
+    entry
+      ..timer = null
+      ..timerStartedAt = null
+      ..config = secureConfig
+      ..remaining = secureConfig.duration;
+
+    if (secureConfig.preventDuplicates) {
+      _duplicateKeys.add(secureConfig.key);
+    }
     if (secureConfig.enableHapticFeedback) {
       _triggerHaptic(secureConfig.hapticFeedbackType);
     }
 
-    if (secureConfig.type != ToastrType.loading && !_isAppInBackground) {
-      _startAutoDismissTimer(_activeToasts[idx]);
-    }
-
+    _startAutoDismissTimer(entry);
     _refreshContainer();
     return id;
   }
@@ -356,57 +460,57 @@ class ToastrService with WidgetsBindingObserver {
   /// Pause a specific toast's auto-dismiss timer (e.g. on hover).
   void pauseTimer(String id) {
     final entry = _activeToasts.where((e) => e.id == id).firstOrNull;
-    if (entry == null) return;
-    if (entry.timer != null && entry.timer!.isActive) {
-      entry.timer!.cancel();
-      final startTime = _timerStartTimes[id];
-      if (startTime != null) {
-        final elapsed = DateTime.now().difference(startTime);
-        final remaining = entry.config.duration - elapsed;
-        if (remaining > Duration.zero) {
-          _pausedTimerRemaining[id] = remaining;
-        }
-      }
-    }
+    if (entry == null || entry.isDismissing) return;
+
+    entry.isPausedByHover = true;
+    _pauseEntryTimer(entry);
+    _refreshContainer();
   }
 
   /// Resume a specific toast's auto-dismiss timer.
   void resumeTimer(String id) {
     final entry = _activeToasts.where((e) => e.id == id).firstOrNull;
-    if (entry == null || _isAppInBackground) return;
-    final remaining = _pausedTimerRemaining.remove(id);
-    if (remaining != null && entry.config.type != ToastrType.loading) {
-      _startAutoDismissTimer(entry, duration: remaining);
-    }
+    if (entry == null || entry.isDismissing) return;
+
+    entry.isPausedByHover = false;
+    _startAutoDismissTimer(entry);
+    _refreshContainer();
   }
 
-  /// Clear all active toastrs
+  /// Clear all active and queued toastrs.
   void clearAll() {
+    final toNotify = <_ToastEntry>[
+      ..._activeToasts,
+      ..._queuedToasts,
+    ];
     for (final entry in _activeToasts) {
       entry.timer?.cancel();
     }
     _activeToasts.clear();
     _queuedToasts.clear();
     _duplicateKeys.clear();
-    _timerStartTimes.clear();
-    _pausedTimerRemaining.clear();
+    for (final entry in toNotify) {
+      _notifyDismissed(entry);
+    }
     _refreshContainer();
     _removeContainerIfEmpty();
   }
 
-  /// Clear the last (most recent) toastr
+  /// Clear the last (most recent) active toastr.
   void clearLast() {
-    if (_activeToasts.isNotEmpty) {
-      final last = _activeToasts.last;
-      removeToast(last.id);
+    for (var i = _activeToasts.length - 1; i >= 0; i--) {
+      if (!_activeToasts[i].isDismissing) {
+        dismiss(_activeToasts[i].id);
+        return;
+      }
     }
   }
 
-  /// Get the number of currently active toastrs
-  int get activeCount => _activeToasts.length;
+  /// Get the number of currently active (non-dismissing) toastrs.
+  int get activeCount => _activeToasts.where((e) => !e.isDismissing).length;
 
-  /// Check if there are any active toastrs
-  bool get hasActiveToastrs => _activeToasts.isNotEmpty;
+  /// Check if there are any active toastrs.
+  bool get hasActiveToastrs => activeCount > 0;
 
   bool _shouldThrottleNotifications() {
     final now = DateTime.now();
@@ -418,12 +522,13 @@ class ToastrService with WidgetsBindingObserver {
   }
 
   void _removeOldestToast({bool showNext = true}) {
-    if (_activeToasts.isNotEmpty) {
-      final idx = _activeToasts.indexWhere(
+    final active = _activeToasts.where((e) => !e.isDismissing).toList();
+    if (active.isNotEmpty) {
+      final idx = active.indexWhere(
         (e) => e.config.type != ToastrType.loading,
       );
       removeToast(
-        idx != -1 ? _activeToasts[idx].id : _activeToasts.first.id,
+        idx != -1 ? active[idx].id : active.first.id,
         showNext: showNext,
       );
     }
@@ -455,7 +560,7 @@ class ToastrService with WidgetsBindingObserver {
     }
   }
 
-  /// Clean up resources and clear all active notifications
+  /// Clean up resources and clear all active notifications.
   void dispose() {
     clearAll();
     if (_lifecycleRegistered) {
@@ -491,7 +596,8 @@ class _ToastrContainer extends StatelessWidget {
       grouped.putIfAbsent(entry.config.position, () => []).add(entry);
     }
 
-    final padding = MediaQuery.of(context).padding;
+    final padding = MediaQuery.paddingOf(context);
+    final viewInsets = MediaQuery.viewInsetsOf(context);
 
     return Stack(
       children: grouped.entries.map((mapEntry) {
@@ -500,29 +606,24 @@ class _ToastrContainer extends StatelessWidget {
         final reversed = toasts.isNotEmpty && toasts.first.config.reverseOrder;
         final orderedToasts = reversed ? toasts.reversed.toList() : toasts;
 
-        // Fix 6: compute the group margin as the first non-null margin in the
-        // group. In debug mode, warn if toasts at the same position disagree.
-        final margins = toasts.map((t) => t.config.margin).toSet();
-        assert(
-          margins.length <= 1,
-          'Toastr: Multiple toasts at $position have different margins. '
-          'Set margin via Toastr.configure() for consistent positioning.',
-        );
-        final m = margins.first;
-        final top = (m?.top ?? 0) + padding.top + 16;
-        final bottom = (m?.bottom ?? 0) + padding.bottom + 16;
-        final left = (m?.left ?? 0) + 16;
-        final right = (m?.right ?? 0) + 16;
+        final avoidKeyboard = toasts.any((t) => t.config.avoidKeyboard);
+        final keyboardInset = avoidKeyboard ? viewInsets.bottom : 0.0;
+
+        final top = padding.top + 16;
+        final bottom = padding.bottom + keyboardInset + 16;
+        final left = padding.left + 16;
+        final right = padding.right + 16;
 
         final column = Column(
           mainAxisSize: MainAxisSize.min,
           children: orderedToasts
-              .map((entry) => _StackedToastrWidget(
-                    key: ValueKey(entry.id),
-                    toastId: entry.id,
-                    config: entry.config,
-                    service: service,
-                  ))
+              .map(
+                (entry) => _StackedToastrWidget(
+                  key: ValueKey(entry.id),
+                  entry: entry,
+                  service: service,
+                ),
+              )
               .toList(),
         );
 
@@ -550,57 +651,56 @@ class _ToastrContainer extends StatelessWidget {
           case ToastrPosition.bottomRight:
             return Positioned(bottom: bottom, right: right, child: column);
           case ToastrPosition.center:
-            return Positioned.fill(child: Center(child: column));
+            return Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: left,
+                  right: right,
+                  top: top,
+                  bottom: bottom,
+                ),
+                child: Center(child: column),
+              ),
+            );
         }
       }).toList(),
     );
   }
 }
 
-class _StackedToastrWidget extends StatefulWidget {
+class _StackedToastrWidget extends StatelessWidget {
   const _StackedToastrWidget({
-    required this.toastId,
-    required this.config,
+    required this.entry,
     required this.service,
     super.key,
   });
-  final String toastId;
-  final ToastrConfig config;
+
+  final _ToastEntry entry;
   final ToastrService service;
 
   @override
-  State<_StackedToastrWidget> createState() => _StackedToastrWidgetState();
-}
-
-class _StackedToastrWidgetState extends State<_StackedToastrWidget> {
-  bool _visible = true;
-
-  void _handleDismiss() {
-    if (!_visible) return;
-    setState(() => _visible = false);
-    widget.config.onDismiss?.call();
-    widget.service.removeToast(widget.toastId);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final gutter = widget.config.gutter;
+    final gutter = entry.config.gutter;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     return AnimatedSize(
-      duration: const Duration(milliseconds: 230),
+      duration:
+          disableAnimations ? Duration.zero : const Duration(milliseconds: 230),
       curve: const Cubic(0.21, 1.02, 0.73, 1.0),
       alignment: Alignment.topCenter,
-      child: _visible
-          ? Padding(
-              padding: EdgeInsets.only(bottom: gutter),
-              child: ToastrWidget(
-                config: widget.config,
-                onDismiss: _handleDismiss,
-                onHoverStart: () => widget.service.pauseTimer(widget.toastId),
-                onHoverEnd: () => widget.service.resumeTimer(widget.toastId),
-              ),
-            )
-          : const SizedBox.shrink(),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: gutter),
+        child: ToastrWidget(
+          config: entry.config,
+          managedByService: true,
+          isDismissing: entry.isDismissing,
+          isPaused: service._isToastPaused(entry),
+          onDismiss: () => service.dismiss(entry.id),
+          onDismissComplete: () => service._completeRemoval(entry.id),
+          onHoverStart: () => service.pauseTimer(entry.id),
+          onHoverEnd: () => service.resumeTimer(entry.id),
+        ),
+      ),
     );
   }
 }

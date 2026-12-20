@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-20
+
+### Added
+
+- **`ToastrTheme.system`**: Automatically adapts toast surface, border, text,
+  and close-icon colors to `Theme.of(context).brightness`.
+- **`Toastr.resetConfig()`**: Resets global configuration and queue settings
+  (`maxVisible`, `queueStrategy`) back to defaults, including nullable overrides
+  such as `margin`, `borderRadius`, `iconTheme`, `titleStyle`, and
+  `messageStyle`.
+
+### Fixed
+
+- **Single auto-dismiss timer & lifecycle**: Consolidated the competing timers
+  between `ToastrService` and `ToastrWidget` into a single source of truth.
+  - Exit animations now play consistently on auto-dismiss, tap, swipe, close
+    button, and programmatic `Toastr.dismiss(id)`.
+  - `config.onDismiss` is now invoked **exactly once** on every dismissal path.
+  - `ToastrType.loading` toasts never auto-dismiss.
+  - Hover pause/resume tracks exact remaining duration across repeated hovers.
+  - `didChangeAppLifecycleState` pauses and resumes both dismissal timers and
+    progress indicators.
+- **`Toastr.promise()` & `ToastrService.update()`**: Added `didUpdateWidget`
+  handling in `ToastrWidget` so transitioning a toast (e.g. `loading` →
+  `success` or `error`) re-triggers icon animations, resets/starts the progress
+  bar, and applies the updated auto-dismiss duration.
+- **Wired previously unused config properties**:
+  - `avoidKeyboard` now lifts bottom-positioned toasts above
+    `MediaQuery.viewInsetsOf(context).bottom`.
+  - `ToastrTheme.dark` now applies proper dark surface, border, text, and close
+    button colors (including `blank` and non-colorized toasts).
+  - `compact` now applies tighter padding, font sizes, and icon/button density.
+  - `showDuration`, `hideDuration`, `showEasing`, and `hideEasing` are now
+    wired into the enter/exit animation controllers.
+- **Layout, gestures, accessibility & performance**:
+  - Removed duplicate `margin` application and the mixed-margin `assert` crash
+    in stacked toasts.
+  - Constrained toast max width safely within the viewport on narrow screens
+    (`<382px`).
+  - Fixed `SwipeDismissDirection.both` to track horizontal and vertical drag
+    deltas independently without `AnimatedContainer` drag lag.
+  - Made overlay discovery return gracefully instead of throwing in release
+    mode when called before the first frame or without an `Overlay`.
+  - Removed the hidden infinite `_LoaderIcon` animation underneath `success`
+    and `error` icons.
+  - Fixed `ToastrValidator` false positives on harmless strings like
+    `'online=true'` or `'one=1'` while preserving HTML/script injection checks.
+  - Added full `SafeArea` (left/right landscape insets), RTL
+    (`EdgeInsetsDirectional`), and `MediaQuery.disableAnimationsOf(context)`
+    support.
+- **pub.dev & Flutter 3.27+ compatibility**:
+  - Replaced `Matrix4.translateByDouble` / `scaleByDouble` with standard
+    `Transform.translate` / `Transform.scale`.
+  - Removed deprecated `package_api_docs` lint rule and fixed untyped `catch`
+    in `Toastr.promise()`.
+  - Updated SDK constraints to `sdk: '>=3.6.0 <4.0.0'` and
+    `flutter: '>=3.27.0'`.
+
 ## [2.5.4] - 2026-10-25
 
 ### Changed

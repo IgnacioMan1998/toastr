@@ -8,7 +8,7 @@ Toast notifications for Flutter with no `BuildContext` required, smooth animatio
 
 ```yaml
 dependencies:
-  toastr_flutter: ^2.5.4
+  toastr_flutter: ^2.6.0
 ```
 
 ```bash
@@ -86,7 +86,11 @@ If your app relied on the previous appearance, make the choice explicit:
 Toastr.configure(
   useTypeColors: false, // Keep the translucent-black surface.
   showTypeIcons: true,  // Restore built-in type icons.
+  theme: ToastrTheme.system, // Auto-adapt to light/dark ThemeData.
 );
+
+// Reset all global defaults (including nullable overrides like margin).
+Toastr.resetConfig();
 ```
 
 When several notifications are created together, choose their handling policy:

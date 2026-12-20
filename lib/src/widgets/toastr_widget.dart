@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
 import '../models/toastr_config.dart';
 import '../models/toastr_type.dart';
 
@@ -8,12 +10,11 @@ import '../models/toastr_type.dart';
 ///
 /// Source reference: https://github.com/timolins/react-hot-toast
 ///
-/// - White background (`#fff`), dark text (`#363636`)
-/// - `border-radius: 8px`, `padding: 8px 10px`
-/// - `max-width: 350px`
-/// - `box-shadow: 0 3px 10px rgba(0,0,0,0.1), 0 3px 3px rgba(0,0,0,0.05)`
-/// - Success: 20px green circle (`#61d345`) with white checkmark
-/// - Error: 20px red circle (`#ff4b4b`) with white X
+/// - White background (`#fff`), dark text (`#363636`) for neutral/blank toasts
+/// - `border-radius: 12px`, `padding: 8px 10px`
+/// - `max-width: 350px` (clamped safely to viewport width on narrow screens)
+/// - Success: 20px circle with animated checkmark
+/// - Error: 20px circle with animated X
 /// - Loader: 12px border spinner (`#e0e0e0` / `#616161`)
 /// - Blank: no icon
 class ToastrWidget extends StatefulWidget {
@@ -24,6 +25,10 @@ class ToastrWidget extends StatefulWidget {
     this.onDismiss,
     this.onHoverStart,
     this.onHoverEnd,
+    this.isDismissing = false,
+    this.isPaused = false,
+    this.managedByService = false,
+    this.onDismissComplete,
   });
 
   /// Configuration for this toastr notification.
@@ -37,6 +42,20 @@ class ToastrWidget extends StatefulWidget {
 
   /// Callback when the user stops hovering (for timer resume).
   final VoidCallback? onHoverEnd;
+
+  /// Whether an external controller (such as `ToastrService`) has initiated
+  /// dismissal and this widget should play its exit animation.
+  final bool isDismissing;
+
+  /// Whether countdown progress is currently paused (e.g. hover or background).
+  final bool isPaused;
+
+  /// Whether auto-dismiss timing and `config.onDismiss` invocation are managed
+  /// externally by `ToastrService`.
+  final bool managedByService;
+
+  /// Callback invoked after the exit animation finishes.
+  final VoidCallback? onDismissComplete;
 
   @override
   State<ToastrWidget> createState() => _ToastrWidgetState();
@@ -59,18 +78,15 @@ class _ToastrWidgetState extends State<ToastrWidget>
   late Animation<double> _progressAnimation;
 
   // --- Icon animation controllers ---
-  // Circle scale-in for success/error icons (0.3s, delay 100ms)
   late AnimationController _iconCircleController;
   late Animation<double> _iconCircleScale;
   late Animation<double> _iconCircleOpacity;
 
-  // Checkmark line draw (0.2s, delay 200ms)
   late AnimationController _checkmarkController;
   late Animation<double> _checkmarkWidth;
   late Animation<double> _checkmarkHeight;
   late Animation<double> _checkmarkOpacity;
 
-  // Error lines (0.15s each, delays 150ms / 180ms)
   late AnimationController _errorLine1Controller;
   late Animation<double> _errorLine1Scale;
   late Animation<double> _errorLine1Opacity;
@@ -78,61 +94,162 @@ class _ToastrWidgetState extends State<ToastrWidget>
   late Animation<double> _errorLine2Scale;
   late Animation<double> _errorLine2Opacity;
 
-  // AnimatedIconWrapper: scale(0.6) opacity(0.4) → scale(1) opacity(1)
-  // 0.3s delay 0.12s — for custom icons and warning/info
   late AnimationController _iconWrapperController;
   late Animation<double> _iconWrapperScale;
   late Animation<double> _iconWrapperOpacity;
 
   bool _isHovering = false;
   bool _isDismissing = false;
+  bool _hasStarted = false;
+  bool _disableAnimations = false;
+
   Timer? _autoDismissTimer;
+  DateTime? _timerStartedAt;
+  late Duration _remainingDuration;
   final List<Timer> _delayTimers = [];
-  double _dragOffset = 0;
+
+  double _dragOffsetX = 0;
+  double _dragOffsetY = 0;
+  bool _isDragging = false;
 
   @override
   void initState() {
     super.initState();
+    _remainingDuration = widget.config.duration;
     _setupAnimations();
-    _startShowAnimation();
-    _scheduleAutoDismiss();
   }
 
-  void _setupAnimations() {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    if (disableAnimations != _disableAnimations) {
+      _disableAnimations = disableAnimations;
+      _syncAnimationDurations();
+    }
+
+    if (!_hasStarted) {
+      _hasStarted = true;
+      if (widget.isDismissing) {
+        _playExitAnimation();
+      } else {
+        _startShowAnimation();
+        if (!widget.managedByService) {
+          _scheduleStandaloneAutoDismiss();
+        }
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ToastrWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (widget.isDismissing && !oldWidget.isDismissing) {
+      _playExitAnimation();
+      return;
+    }
+
     final isTop = widget.config.position.name.startsWith('top');
     final factor = isTop ? 1.0 : -1.0;
 
-    // --- Toast ENTER animation ---
-    // 0.35s cubic-bezier(.21,1.02,.73,1)
-    // from: translate3d(0, factor*-200%, 0) scale(.6) opacity:.5
-    // to:   translate3d(0, 0, 0) scale(1) opacity:1
-    _enterController = AnimationController(
-      duration: const Duration(milliseconds: 220),
-      vsync: this,
-    );
-    const enterCurve = Curves.easeOutCubic;
+    if (oldWidget.config.showDuration != widget.config.showDuration ||
+        oldWidget.config.showEasing != widget.config.showEasing ||
+        oldWidget.config.position != widget.config.position) {
+      _enterController.duration =
+          _disableAnimations ? Duration.zero : widget.config.showDuration;
+      _buildEnterAnimations(factor);
+    }
+
+    if (oldWidget.config.hideDuration != widget.config.hideDuration ||
+        oldWidget.config.hideEasing != widget.config.hideEasing ||
+        oldWidget.config.position != widget.config.position) {
+      _exitController.duration =
+          _disableAnimations ? Duration.zero : widget.config.hideDuration;
+      _buildExitAnimations(factor);
+    }
+
+    if (oldWidget.config.type != widget.config.type ||
+        oldWidget.config.customIcon != widget.config.customIcon) {
+      _cancelDelayTimers();
+      _iconCircleController.reset();
+      _checkmarkController.reset();
+      _errorLine1Controller.reset();
+      _errorLine2Controller.reset();
+      _iconWrapperController.reset();
+      _startIconAnimations();
+    }
+
+    final durationOrTypeChanged =
+        oldWidget.config.duration != widget.config.duration ||
+            oldWidget.config.type != widget.config.type ||
+            oldWidget.config.showProgressBar != widget.config.showProgressBar;
+
+    if (durationOrTypeChanged) {
+      _progressController
+        ..stop()
+        ..duration = widget.config.duration
+        ..value = 0.0;
+      if (widget.config.showProgressBar &&
+          widget.config.type != ToastrType.loading &&
+          !widget.isPaused &&
+          !_isHovering &&
+          !_isDismissing) {
+        _progressController.forward();
+      }
+
+      if (!widget.managedByService &&
+          (oldWidget.config.duration != widget.config.duration ||
+              oldWidget.config.type != widget.config.type)) {
+        _autoDismissTimer?.cancel();
+        _timerStartedAt = null;
+        _remainingDuration = widget.config.duration;
+        _scheduleStandaloneAutoDismiss();
+      }
+    } else if (widget.isPaused != oldWidget.isPaused) {
+      if (widget.isPaused) {
+        _progressController.stop();
+      } else if (widget.config.showProgressBar &&
+          widget.config.type != ToastrType.loading &&
+          !_isDismissing) {
+        _progressController.forward();
+      }
+    }
+  }
+
+  void _syncAnimationDurations() {
+    _enterController.duration =
+        _disableAnimations ? Duration.zero : widget.config.showDuration;
+    _exitController.duration =
+        _disableAnimations ? Duration.zero : widget.config.hideDuration;
+    _iconCircleController.duration =
+        _disableAnimations ? Duration.zero : const Duration(milliseconds: 300);
+    _checkmarkController.duration =
+        _disableAnimations ? Duration.zero : const Duration(milliseconds: 200);
+    _errorLine1Controller.duration =
+        _disableAnimations ? Duration.zero : const Duration(milliseconds: 150);
+    _errorLine2Controller.duration =
+        _disableAnimations ? Duration.zero : const Duration(milliseconds: 150);
+    _iconWrapperController.duration =
+        _disableAnimations ? Duration.zero : const Duration(milliseconds: 300);
+  }
+
+  void _buildEnterAnimations(double factor) {
+    final enterCurve = widget.config.showEasing;
     _enterScale = Tween<double>(begin: 0.96, end: 1.0).animate(
       CurvedAnimation(parent: _enterController, curve: enterCurve),
     );
     _enterOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _enterController, curve: enterCurve),
     );
-    // factor * -200% means: top toasts slide down from above (-200%),
-    // bottom toasts slide up from below (200%)
     _enterTranslateY = Tween<double>(
       begin: factor * -12.0,
       end: 0.0,
     ).animate(CurvedAnimation(parent: _enterController, curve: enterCurve));
+  }
 
-    // --- Toast EXIT animation ---
-    // 0.4s cubic-bezier(.06,.71,.55,1)
-    // from: scale(1) opacity:1
-    // to:   translate3d(0, factor*-150%, 0) scale(.6) opacity:0
-    _exitController = AnimationController(
-      duration: const Duration(milliseconds: 400),
-      vsync: this,
-    );
-    const exitCurve = Cubic(0.06, 0.71, 0.55, 1.0);
+  void _buildExitAnimations(double factor) {
+    final exitCurve = widget.config.hideEasing;
     _exitScale = Tween<double>(begin: 1.0, end: 0.6).animate(
       CurvedAnimation(parent: _exitController, curve: exitCurve),
     );
@@ -143,8 +260,24 @@ class _ToastrWidgetState extends State<ToastrWidget>
       begin: 0.0,
       end: factor * -150.0,
     ).animate(CurvedAnimation(parent: _exitController, curve: exitCurve));
+  }
 
-    // --- Progress bar ---
+  void _setupAnimations() {
+    final isTop = widget.config.position.name.startsWith('top');
+    final factor = isTop ? 1.0 : -1.0;
+
+    _enterController = AnimationController(
+      duration: widget.config.showDuration,
+      vsync: this,
+    );
+    _buildEnterAnimations(factor);
+
+    _exitController = AnimationController(
+      duration: widget.config.hideDuration,
+      vsync: this,
+    );
+    _buildExitAnimations(factor);
+
     _progressController = AnimationController(
       duration: widget.config.duration,
       vsync: this,
@@ -153,9 +286,6 @@ class _ToastrWidgetState extends State<ToastrWidget>
       CurvedAnimation(parent: _progressController, curve: Curves.linear),
     );
 
-    // --- Icon circle animation (checkmark.tsx / error.tsx) ---
-    // scale(0) rotate(45deg) opacity:0 → scale(1) rotate(45deg) opacity:1
-    // 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), delay 100ms
     _iconCircleController = AnimationController(
       duration: const Duration(milliseconds: 300),
       vsync: this,
@@ -168,11 +298,6 @@ class _ToastrWidgetState extends State<ToastrWidget>
       CurvedAnimation(parent: _iconCircleController, curve: Curves.easeOut),
     );
 
-    // --- Checkmark line draw animation (checkmark.tsx) ---
-    // 0.2s ease-out, delay 200ms
-    // 0%: height:0 width:0 opacity:0
-    // 40%: height:0 width:6px opacity:1
-    // 100%: opacity:1 height:10px
     _checkmarkController = AnimationController(
       duration: const Duration(milliseconds: 200),
       vsync: this,
@@ -190,8 +315,6 @@ class _ToastrWidgetState extends State<ToastrWidget>
       TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0), weight: 60),
     ]).animate(_checkmarkController);
 
-    // --- Error line 1 animation (error.tsx) ---
-    // scale(0) opacity:0 → scale(1) opacity:1, 0.15s ease-out, delay 150ms
     _errorLine1Controller = AnimationController(
       duration: const Duration(milliseconds: 150),
       vsync: this,
@@ -203,9 +326,6 @@ class _ToastrWidgetState extends State<ToastrWidget>
       CurvedAnimation(parent: _errorLine1Controller, curve: Curves.easeOut),
     );
 
-    // --- Error line 2 animation (error.tsx) ---
-    // scale(0) rotate(90deg) opacity:0 → scale(1) rotate(90deg) opacity:1
-    // 0.15s ease-out, delay 180ms
     _errorLine2Controller = AnimationController(
       duration: const Duration(milliseconds: 150),
       vsync: this,
@@ -217,9 +337,6 @@ class _ToastrWidgetState extends State<ToastrWidget>
       CurvedAnimation(parent: _errorLine2Controller, curve: Curves.easeOut),
     );
 
-    // --- Icon wrapper animation (toast-icon.tsx AnimatedIconWrapper) ---
-    // scale(0.6) opacity(0.4) → scale(1) opacity(1)
-    // 0.3s delay 0.12s cubic-bezier(0.175, 0.885, 0.32, 1.275)
     _iconWrapperController = AnimationController(
       duration: const Duration(milliseconds: 300),
       vsync: this,
@@ -237,13 +354,26 @@ class _ToastrWidgetState extends State<ToastrWidget>
 
   void _startShowAnimation() {
     _enterController.forward();
-    if (widget.config.showProgressBar) {
+    if (widget.config.showProgressBar &&
+        widget.config.type != ToastrType.loading &&
+        !widget.isPaused) {
       _progressController.forward();
     }
     _startIconAnimations();
   }
 
+  void _cancelDelayTimers() {
+    for (final timer in _delayTimers) {
+      timer.cancel();
+    }
+    _delayTimers.clear();
+  }
+
   void _scheduleDelay(int milliseconds, VoidCallback callback) {
+    if (_disableAnimations) {
+      callback();
+      return;
+    }
     _delayTimers.add(
       Timer(Duration(milliseconds: milliseconds), () {
         if (mounted) callback();
@@ -255,62 +385,114 @@ class _ToastrWidgetState extends State<ToastrWidget>
     final type = widget.config.type;
 
     if (type == ToastrType.success || type == ToastrType.error) {
-      _scheduleDelay(100, () => _iconCircleController.forward());
+      _scheduleDelay(100, _iconCircleController.forward);
     }
 
     if (type == ToastrType.success) {
-      _scheduleDelay(200, () => _checkmarkController.forward());
+      _scheduleDelay(200, _checkmarkController.forward);
     }
 
     if (type == ToastrType.error) {
-      _scheduleDelay(150, () => _errorLine1Controller.forward());
-      _scheduleDelay(180, () => _errorLine2Controller.forward());
+      _scheduleDelay(150, _errorLine1Controller.forward);
+      _scheduleDelay(180, _errorLine2Controller.forward);
     }
 
     if (widget.config.customIcon != null ||
         type == ToastrType.warning ||
         type == ToastrType.info) {
-      _scheduleDelay(120, () => _iconWrapperController.forward());
+      _scheduleDelay(120, _iconWrapperController.forward);
     }
   }
 
-  void _scheduleAutoDismiss() {
+  void _scheduleStandaloneAutoDismiss() {
     _autoDismissTimer?.cancel();
-    _autoDismissTimer = Timer(widget.config.duration, () {
+    if (widget.config.type == ToastrType.loading ||
+        _isDismissing ||
+        _isHovering) {
+      return;
+    }
+    if (_remainingDuration <= Duration.zero) {
+      _dismiss();
+      return;
+    }
+    _timerStartedAt = DateTime.now();
+    _autoDismissTimer = Timer(_remainingDuration, () {
       if (mounted && !_isDismissing && !_isHovering) {
         _dismiss();
       }
     });
   }
 
+  void _pauseStandaloneTimer() {
+    final timer = _autoDismissTimer;
+    if (timer != null && timer.isActive) {
+      timer.cancel();
+      _autoDismissTimer = null;
+      final startTime = _timerStartedAt;
+      if (startTime != null) {
+        final elapsed = DateTime.now().difference(startTime);
+        final updated = _remainingDuration - elapsed;
+        _remainingDuration = updated > Duration.zero ? updated : Duration.zero;
+        _timerStartedAt = null;
+      }
+    }
+  }
+
   void _onHover(bool hovering) {
     if (!mounted) return;
     setState(() => _isHovering = hovering);
 
+    if (widget.managedByService) {
+      if (hovering) {
+        widget.onHoverStart?.call();
+      } else {
+        widget.onHoverEnd?.call();
+      }
+      return;
+    }
+
     if (hovering) {
-      _autoDismissTimer?.cancel();
+      _pauseStandaloneTimer();
       _progressController.stop();
       widget.onHoverStart?.call();
     } else {
-      _scheduleAutoDismiss();
-      if (widget.config.showProgressBar) {
+      _scheduleStandaloneAutoDismiss();
+      if (widget.config.showProgressBar &&
+          widget.config.type != ToastrType.loading) {
         _progressController.forward();
       }
       widget.onHoverEnd?.call();
     }
   }
 
-  void _dismiss() {
+  void _playExitAnimation() {
     if (_isDismissing) return;
-    setState(() => _isDismissing = true);
+    if (mounted) {
+      setState(() => _isDismissing = true);
+    } else {
+      _isDismissing = true;
+    }
     _autoDismissTimer?.cancel();
+    _progressController.stop();
 
     _exitController.forward().then((_) {
       if (mounted) {
-        widget.config.onDismiss?.call();
-        widget.onDismiss?.call();
+        if (!widget.managedByService) {
+          widget.config.onDismiss?.call();
+          widget.onDismiss?.call();
+        }
+        widget.onDismissComplete?.call();
       }
     });
+  }
+
+  void _dismiss() {
+    if (_isDismissing) return;
+    if (widget.managedByService) {
+      widget.onDismiss?.call();
+      return;
+    }
+    _playExitAnimation();
   }
 
   void _handleTap() {
@@ -318,17 +500,20 @@ class _ToastrWidgetState extends State<ToastrWidget>
     if (widget.config.dismissible) _dismiss();
   }
 
-  // --- Icon builders (faithful to react-hot-toast source) ---
+  bool _isDarkTheme(BuildContext context) {
+    switch (widget.config.theme) {
+      case ToastrTheme.light:
+        return false;
+      case ToastrTheme.dark:
+        return true;
+      case ToastrTheme.system:
+        return Theme.of(context).brightness == Brightness.dark;
+    }
+  }
 
-  /// Builds the toast icon matching react-hot-toast exactly.
-  ///
-  /// From toast-icon.tsx:
-  /// - blank → null
-  /// - custom icon string → AnimatedIconWrapper
-  /// - loading → only LoaderIcon (12px spinner)
-  /// - success/error → IndicatorWrapper with LoaderIcon + StatusWrapper overlay
-  Widget _buildIcon() {
-    // Custom icon provided by user → AnimatedIconWrapper
+  // --- Icon builders ---
+
+  Widget _buildIcon(bool isDark) {
     if (widget.config.customIcon != null) {
       return AnimatedBuilder(
         animation: _iconWrapperScale,
@@ -347,84 +532,69 @@ class _ToastrWidgetState extends State<ToastrWidget>
       );
     }
 
-    // Blank → no icon (returns null in react-hot-toast)
     if (widget.config.type == ToastrType.blank) {
       return const SizedBox.shrink();
     }
 
-    // Loading → only LoaderIcon (no overlay)
     if (widget.config.type == ToastrType.loading) {
       return SizedBox(
         width: 20,
         height: 20,
         child: Center(
-            child: _LoaderIcon(
-                primary: _iconPrimary(), secondary: _iconSecondary())),
+          child: _LoaderIcon(
+            primary: _iconPrimary(isDark),
+            secondary: _iconSecondary(),
+          ),
+        ),
       );
     }
 
-    // Success/Error → IndicatorWrapper: LoaderIcon underneath + StatusWrapper on top
     if (widget.config.type == ToastrType.success ||
         widget.config.type == ToastrType.error) {
       return SizedBox(
         width: 20,
         height: 20,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // LoaderIcon always underneath (visible briefly before status appears)
-            const _LoaderIcon(
-                primary: Color(0xFF616161), secondary: Color(0xFFE0E0E0)),
-            // StatusWrapper (absolute positioned) with animated icon on top
-            Positioned.fill(
-              child: _buildAnimatedStatusIcon(),
-            ),
-          ],
-        ),
+        child: _buildAnimatedStatusIcon(isDark),
       );
     }
 
-    // Warning/Info → AnimatedIconWrapper with simple icon
     return AnimatedBuilder(
       animation: _iconWrapperScale,
       builder: (context, child) => Transform.scale(
         scale: _iconWrapperScale.value,
         child: Opacity(
-          opacity: _iconWrapperOpacity.value,
+          opacity: _iconWrapperOpacity.value.clamp(0.0, 1.0),
           child: child,
         ),
       ),
       child: SizedBox(
         width: 20,
         height: 20,
-        child: _buildSimpleIcon(),
+        child: _buildSimpleIcon(isDark),
       ),
     );
   }
 
-  /// Animated success/error icon with circle scale-in + line animations.
-  Widget _buildAnimatedStatusIcon() {
+  Widget _buildAnimatedStatusIcon(bool isDark) {
     if (widget.config.type == ToastrType.success) {
-      return _buildAnimatedCheckmark();
+      return _buildAnimatedCheckmark(isDark);
     }
-    return _buildAnimatedError();
+    return _buildAnimatedError(isDark);
   }
 
-  /// Animated checkmark: circle scales in from 0 rotated 45deg,
-  /// then checkmark line draws inside.
-  Widget _buildAnimatedCheckmark() => AnimatedBuilder(
+  Widget _buildAnimatedCheckmark(bool isDark) => AnimatedBuilder(
         animation: _iconCircleScale,
         builder: (context, _) => Opacity(
           opacity: _iconCircleOpacity.value.clamp(0.0, 1.0),
           child: Transform.scale(
             scale: _iconCircleScale.value,
             child: Transform.rotate(
-              angle: math.pi / 4, // 45 degrees
+              angle: math.pi / 4,
               child: Container(
                 width: 20,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: _iconPrimary(),
+                  color: _iconPrimary(isDark),
                   shape: BoxShape.circle,
                 ),
                 child: AnimatedBuilder(
@@ -447,21 +617,19 @@ class _ToastrWidgetState extends State<ToastrWidget>
         ),
       );
 
-  /// Animated error: circle scales in from 0 rotated 45deg,
-  /// then two lines appear sequentially.
-  Widget _buildAnimatedError() => AnimatedBuilder(
+  Widget _buildAnimatedError(bool isDark) => AnimatedBuilder(
         animation: _iconCircleScale,
         builder: (context, _) => Opacity(
           opacity: _iconCircleOpacity.value.clamp(0.0, 1.0),
           child: Transform.scale(
             scale: _iconCircleScale.value,
             child: Transform.rotate(
-              angle: math.pi / 4, // 45 degrees
+              angle: math.pi / 4,
               child: Container(
                 width: 20,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: _iconPrimary(),
+                  color: _iconPrimary(isDark),
                   shape: BoxShape.circle,
                 ),
                 child: Stack(
@@ -512,15 +680,14 @@ class _ToastrWidgetState extends State<ToastrWidget>
         ),
       );
 
-  /// Simple icon for warning/info types.
-  Widget _buildSimpleIcon() {
+  Widget _buildSimpleIcon(bool isDark) {
     switch (widget.config.type) {
       case ToastrType.warning:
         return Container(
           width: 20,
           height: 20,
           decoration: BoxDecoration(
-            color: _iconPrimary(),
+            color: _iconPrimary(isDark),
             shape: BoxShape.circle,
           ),
           child: Icon(
@@ -534,7 +701,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
           width: 20,
           height: 20,
           decoration: BoxDecoration(
-            color: _iconPrimary(),
+            color: _iconPrimary(isDark),
             shape: BoxShape.circle,
           ),
           child: Icon(
@@ -551,41 +718,49 @@ class _ToastrWidgetState extends State<ToastrWidget>
   Widget _buildCloseButton(Color closeColor) {
     if (!widget.config.showCloseButton) return const SizedBox.shrink();
 
+    final isCompact = widget.config.compact;
+    final buttonSize = isCompact ? 32.0 : 44.0;
+    final iconSize = isCompact ? 16.0 : 18.0;
+
     return Semantics(
       button: true,
       label: 'Dismiss notification',
       child: GestureDetector(
         onTap: _dismiss,
         child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(Icons.close_rounded, size: 18, color: closeColor),
+          width: buttonSize,
+          height: buttonSize,
+          child: Icon(Icons.close_rounded, size: iconSize, color: closeColor),
         ),
       ),
     );
   }
 
-  Widget _buildProgressBar() {
+  Widget _buildProgressBar(bool isDark, bool isBlank) {
     if (!widget.config.showProgressBar) return const SizedBox.shrink();
+
+    final trackColor = isDark || !isBlank
+        ? Colors.white.withValues(alpha: 0.2)
+        : const Color(0xFFE5E7EB);
 
     return AnimatedBuilder(
       animation: _progressAnimation,
       builder: (context, _) => Container(
         height: 2,
-        decoration: const BoxDecoration(
-          borderRadius: BorderRadius.only(
+        decoration: BoxDecoration(
+          borderRadius: const BorderRadius.only(
             bottomLeft: Radius.circular(12),
             bottomRight: Radius.circular(12),
           ),
-          color: Color(0xFFE5E7EB),
+          color: trackColor,
         ),
-        alignment: Alignment.centerLeft,
+        alignment: AlignmentDirectional.centerStart,
         child: FractionallySizedBox(
           widthFactor: _progressAnimation.value,
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(2),
-              color: _getAccentColor(),
+              color: _getAccentColor(isDark),
             ),
           ),
         ),
@@ -593,14 +768,14 @@ class _ToastrWidgetState extends State<ToastrWidget>
     );
   }
 
-  Color _iconPrimary() {
+  Color _iconPrimary(bool isDark) {
     if (widget.config.iconTheme?.primary != null) {
       return widget.config.iconTheme!.primary!;
     }
-    if (widget.config.useTypeColors) {
+    if (widget.config.useTypeColors && widget.config.type != ToastrType.blank) {
       return Colors.white;
     }
-    if (widget.config.theme == ToastrTheme.dark) {
+    if (isDark) {
       return const Color(0xFFA8A29E);
     }
     return const Color(0xFF737373);
@@ -627,7 +802,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
     if (widget.config.iconTheme?.secondary != null) {
       return widget.config.iconTheme!.secondary!;
     }
-    if (widget.config.useTypeColors) {
+    if (widget.config.useTypeColors && widget.config.type != ToastrType.blank) {
       return _typeColor();
     }
     switch (widget.config.type) {
@@ -638,26 +813,49 @@ class _ToastrWidgetState extends State<ToastrWidget>
     }
   }
 
-  Color _getAccentColor() {
+  Color _getAccentColor(bool isDark) {
     if (widget.config.accentColor != null) return widget.config.accentColor!;
-    return _iconPrimary();
+    return _iconPrimary(isDark);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = _isDarkTheme(context);
     final isBlank = widget.config.type == ToastrType.blank;
     final isColorized = widget.config.useTypeColors && !isBlank;
-    final bgColor = widget.config.backgroundColor ??
-        (isBlank
-            ? const Color(0xFFFFFFFF)
-            : (isColorized ? _typeColor() : const Color(0xCC000000)));
-    final textColor = widget.config.textColor ??
-        (isBlank ? const Color(0xFF1E293B) : Colors.white);
-    final closeColor = isBlank
-        ? const Color(0xFFCBD5E1)
-        : (isColorized
-            ? Colors.white.withValues(alpha: 0.75)
-            : Colors.white.withValues(alpha: 0.65));
+    final isCompact = widget.config.compact;
+
+    final Color defaultBgColor;
+    final Color defaultTextColor;
+    final Color borderColor;
+    final Color closeColor;
+
+    if (isBlank) {
+      defaultBgColor =
+          isDark ? const Color(0xFF1C1917) : const Color(0xFFFFFFFF);
+      defaultTextColor =
+          isDark ? const Color(0xFFF5F5F4) : const Color(0xFF1E293B);
+      borderColor = isDark ? const Color(0xFF3F3B37) : const Color(0xFFE2E8F0);
+      closeColor = isDark ? const Color(0xFFA8A29E) : const Color(0xFFCBD5E1);
+    } else if (isColorized) {
+      defaultBgColor = _typeColor();
+      defaultTextColor = Colors.white;
+      borderColor = Colors.white.withValues(alpha: isDark ? 0.24 : 0.32);
+      closeColor = Colors.white.withValues(alpha: 0.75);
+    } else {
+      defaultBgColor =
+          isDark ? const Color(0xFF1C1917) : const Color(0xCC000000);
+      defaultTextColor = isDark ? const Color(0xFFF5F5F4) : Colors.white;
+      borderColor = isDark
+          ? const Color(0xFF3F3B37)
+          : Colors.white.withValues(alpha: 0.22);
+      closeColor = isDark
+          ? const Color(0xFFA8A29E)
+          : Colors.white.withValues(alpha: 0.65);
+    }
+
+    final bgColor = widget.config.backgroundColor ?? defaultBgColor;
+    final textColor = widget.config.textColor ?? defaultTextColor;
 
     final swipeDir = widget.config.swipeDismissDirection;
     final canSwipeH = widget.config.dismissible &&
@@ -667,45 +865,88 @@ class _ToastrWidgetState extends State<ToastrWidget>
         (swipeDir == SwipeDismissDirection.vertical ||
             swipeDir == SwipeDismissDirection.both);
 
+    final mediaQuery = MediaQuery.maybeOf(context);
+    final double effectiveMaxWidth;
+    if (mediaQuery != null) {
+      final horizontalInset = mediaQuery.padding.horizontal +
+          (widget.config.margin?.horizontal ?? 0) +
+          32;
+      final availableWidth =
+          math.max(0.0, mediaQuery.size.width - horizontalInset);
+      effectiveMaxWidth = math.min(widget.config.maxWidth, availableWidth);
+    } else {
+      effectiveMaxWidth = widget.config.maxWidth;
+    }
+
+    final outerPadding = isCompact
+        ? const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 4)
+        : const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8);
+    final textPadding = isCompact
+        ? const EdgeInsetsDirectional.symmetric(horizontal: 4, vertical: 2)
+        : const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 4);
+    final iconGap = isCompact ? 6.0 : 8.0;
+    final titleFontSize = isCompact ? 13.0 : 15.0;
+    final messageFontSize = isCompact ? 12.0 : 13.0;
+
     Widget toast = GestureDetector(
+      onHorizontalDragStart:
+          canSwipeH ? (_) => setState(() => _isDragging = true) : null,
       onHorizontalDragUpdate: canSwipeH
-          ? (details) {
-              setState(() => _dragOffset += details.delta.dx);
-            }
+          ? (details) => setState(() => _dragOffsetX += details.delta.dx)
           : null,
       onHorizontalDragEnd: canSwipeH
-          ? (details) {
-              if (_dragOffset.abs() > 80) {
+          ? (_) {
+              if (_dragOffsetX.abs() > 80) {
+                setState(() => _isDragging = false);
                 _dismiss();
               } else {
-                setState(() => _dragOffset = 0);
+                setState(() {
+                  _isDragging = false;
+                  _dragOffsetX = 0;
+                });
               }
             }
           : null,
+      onHorizontalDragCancel: canSwipeH
+          ? () => setState(() {
+                _isDragging = false;
+                _dragOffsetX = 0;
+              })
+          : null,
+      onVerticalDragStart:
+          canSwipeV ? (_) => setState(() => _isDragging = true) : null,
       onVerticalDragUpdate: canSwipeV
-          ? (details) {
-              setState(() => _dragOffset += details.delta.dy);
-            }
+          ? (details) => setState(() => _dragOffsetY += details.delta.dy)
           : null,
       onVerticalDragEnd: canSwipeV
-          ? (details) {
-              if (_dragOffset.abs() > 80) {
+          ? (_) {
+              if (_dragOffsetY.abs() > 80) {
+                setState(() => _isDragging = false);
                 _dismiss();
               } else {
-                setState(() => _dragOffset = 0);
+                setState(() {
+                  _isDragging = false;
+                  _dragOffsetY = 0;
+                });
               }
             }
+          : null,
+      onVerticalDragCancel: canSwipeV
+          ? () => setState(() {
+                _isDragging = false;
+                _dragOffsetY = 0;
+              })
           : null,
       onTap: _handleTap,
       child: MouseRegion(
         onEnter: (_) => _onHover(true),
         onExit: (_) => _onHover(false),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          transform: canSwipeV
-              ? Matrix4.translationValues(0, _dragOffset, 0)
-              : Matrix4.translationValues(_dragOffset, 0, 0),
-          constraints: BoxConstraints(maxWidth: widget.config.maxWidth),
+          duration: _isDragging || _disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          transform: Matrix4.translationValues(_dragOffsetX, _dragOffsetY, 0),
+          constraints: BoxConstraints(maxWidth: effectiveMaxWidth),
           margin:
               widget.config.margin ?? const EdgeInsets.symmetric(vertical: 4),
           decoration: widget.config.containerDecoration ??
@@ -713,13 +954,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
                 color: bgColor,
                 borderRadius:
                     widget.config.borderRadius ?? BorderRadius.circular(12),
-                border: Border.all(
-                  color: isBlank
-                      ? const Color(0xFFE2E8F0)
-                      : (isColorized
-                          ? Colors.white.withValues(alpha: 0.32)
-                          : Colors.white.withValues(alpha: 0.22)),
-                ),
+                border: Border.all(color: borderColor),
               ),
           child: ClipRRect(
             borderRadius:
@@ -728,10 +963,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
+                  padding: outerPadding,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -742,15 +974,12 @@ class _ToastrWidgetState extends State<ToastrWidget>
                                   widget.config.type == ToastrType.error ||
                                   widget.config.type == ToastrType.warning ||
                                   widget.config.type == ToastrType.info))) ...[
-                        _buildIcon(),
-                        const SizedBox(width: 8),
+                        _buildIcon(isDark),
+                        SizedBox(width: iconGap),
                       ],
                       Flexible(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
+                          padding: textPadding,
                           child: widget.config.content ??
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -759,8 +988,8 @@ class _ToastrWidgetState extends State<ToastrWidget>
                                   if (widget.config.title != null) ...[
                                     Text(
                                       widget.config.title!,
-                                      style: const TextStyle(
-                                        fontSize: 15,
+                                      style: TextStyle(
+                                        fontSize: titleFontSize,
                                         fontWeight: FontWeight.w700,
                                         height: 1.3,
                                         decoration: TextDecoration.none,
@@ -774,12 +1003,12 @@ class _ToastrWidgetState extends State<ToastrWidget>
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    const SizedBox(height: 2),
+                                    SizedBox(height: isCompact ? 1 : 2),
                                   ],
                                   Text(
                                     widget.config.message,
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: messageFontSize,
                                       fontWeight: FontWeight.w400,
                                       color: widget.config.title != null
                                           ? textColor.withValues(alpha: 0.75)
@@ -793,7 +1022,8 @@ class _ToastrWidgetState extends State<ToastrWidget>
                                                   .config.messageStyle?.color ??
                                               (widget.config.title != null
                                                   ? textColor.withValues(
-                                                      alpha: 0.75)
+                                                      alpha: 0.75,
+                                                    )
                                                   : textColor),
                                         ),
                                   ),
@@ -802,12 +1032,12 @@ class _ToastrWidgetState extends State<ToastrWidget>
                         ),
                       ),
                       if (widget.config.action != null)
-                        _buildActionButton(textColor),
+                        _buildActionButton(isDark),
                       _buildCloseButton(closeColor),
                     ],
                   ),
                 ),
-                _buildProgressBar(),
+                _buildProgressBar(isDark, isBlank),
               ],
             ),
           ),
@@ -832,12 +1062,12 @@ class _ToastrWidgetState extends State<ToastrWidget>
           if (_isDismissing) return child!;
           return Opacity(
             opacity: _enterOpacity.value.clamp(0.0, 1.0),
-            child: Transform(
-              transform: Matrix4.identity()
-                ..translateByDouble(0.0, _enterTranslateY.value, 0.0, 1.0)
-                ..scaleByDouble(_enterScale.value, _enterScale.value, 1.0, 1.0),
-              alignment: Alignment.center,
-              child: child,
+            child: Transform.translate(
+              offset: Offset(0, _enterTranslateY.value),
+              child: Transform.scale(
+                scale: _enterScale.value,
+                child: child,
+              ),
             ),
           );
         },
@@ -859,12 +1089,12 @@ class _ToastrWidgetState extends State<ToastrWidget>
           animation: _exitController,
           builder: (context, child) => Opacity(
             opacity: _exitOpacity.value.clamp(0.0, 1.0),
-            child: Transform(
-              transform: Matrix4.identity()
-                ..translateByDouble(0.0, _exitTranslateY.value, 0.0, 1.0)
-                ..scaleByDouble(_exitScale.value, _exitScale.value, 1.0, 1.0),
-              alignment: Alignment.center,
-              child: child,
+            child: Transform.translate(
+              offset: Offset(0, _exitTranslateY.value),
+              child: Transform.scale(
+                scale: _exitScale.value,
+                child: child,
+              ),
             ),
           ),
           child: toast,
@@ -872,7 +1102,6 @@ class _ToastrWidgetState extends State<ToastrWidget>
       }
     }
 
-    // Accessibility wrapper
     final semanticLabel = _buildSemanticLabel();
 
     return Semantics(
@@ -900,13 +1129,14 @@ class _ToastrWidgetState extends State<ToastrWidget>
     return parts.join('. ');
   }
 
-  Widget _buildActionButton(Color textColor) {
+  Widget _buildActionButton(bool isDark) {
     final action = widget.config.action!;
-    final accentColor = action.textColor ?? _getAccentColor();
+    final isCompact = widget.config.compact;
+    final accentColor = action.textColor ?? _getAccentColor(isDark);
     final bgColor =
         action.backgroundColor ?? accentColor.withValues(alpha: 0.12);
     return Padding(
-      padding: const EdgeInsets.only(left: 10),
+      padding: EdgeInsetsDirectional.only(start: isCompact ? 6 : 10),
       child: Semantics(
         button: true,
         label: action.label,
@@ -916,7 +1146,10 @@ class _ToastrWidgetState extends State<ToastrWidget>
             if (action.dismissOnPressed) _dismiss();
           },
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: EdgeInsetsDirectional.symmetric(
+              horizontal: isCompact ? 8 : 10,
+              vertical: isCompact ? 3 : 5,
+            ),
             decoration: BoxDecoration(
               color: bgColor,
               borderRadius: BorderRadius.circular(20),
@@ -924,7 +1157,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
             child: Text(
               action.label,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: isCompact ? 11 : 12,
                 fontWeight: FontWeight.w600,
                 color: accentColor,
                 decoration: TextDecoration.none,
@@ -939,10 +1172,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
   @override
   void dispose() {
     _autoDismissTimer?.cancel();
-    for (final timer in _delayTimers) {
-      timer.cancel();
-    }
-    _delayTimers.clear();
+    _cancelDelayTimers();
     _enterController.dispose();
     _exitController.dispose();
     _progressController.dispose();
@@ -1003,7 +1233,8 @@ class _AnimatedCheckPaint extends CustomPainter {
   @override
   bool shouldRepaint(covariant _AnimatedCheckPaint oldDelegate) =>
       oldDelegate.widthFactor != widthFactor ||
-      oldDelegate.heightFactor != heightFactor;
+      oldDelegate.heightFactor != heightFactor ||
+      oldDelegate.color != color;
 }
 
 /// Border-based spinner matching loader.tsx:
@@ -1029,7 +1260,17 @@ class _LoaderIconState extends State<_LoaderIcon>
     _controller = AnimationController(
       duration: const Duration(seconds: 1),
       vsync: this,
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
   }
 
   @override
@@ -1084,5 +1325,6 @@ class _LoaderPaint extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _LoaderPaint oldDelegate) =>
+      oldDelegate.primary != primary || oldDelegate.secondary != secondary;
 }

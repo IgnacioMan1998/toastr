@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:toastr_flutter/toastr.dart';
@@ -329,11 +331,32 @@ void main() {
       );
     });
 
-    test('detects inline event handlers', () {
+    test('detects inline HTML event handlers', () {
       expect(
-        ToastrSecurityConfig.containsDangerousPattern('onclick='),
+        ToastrSecurityConfig.containsDangerousPattern(
+          '<div onclick="alert(1)">',
+        ),
         isTrue,
       );
+      expect(
+        ToastrSecurityConfig.containsDangerousPattern(
+          '<img onerror=alert(1)>',
+        ),
+        isTrue,
+      );
+    });
+
+    test('allows harmless key=value strings like online=true and one=1', () {
+      expect(
+        ToastrSecurityConfig.containsDangerousPattern('online=true'),
+        isFalse,
+      );
+      expect(
+        ToastrSecurityConfig.containsDangerousPattern('one=1'),
+        isFalse,
+      );
+      expect(ToastrValidator.isValidMessage('Status: online=true'), isTrue);
+      expect(ToastrValidator.isValidMessage('Count: one=1'), isTrue);
     });
 
     test('detects iframe', () {
@@ -366,15 +389,7 @@ void main() {
     });
 
     group('configure', () {
-      tearDown(() {
-        // Reset to defaults after each test
-        Toastr.configure(
-          position: ToastrPosition.topRight,
-          duration: const Duration(seconds: 5),
-          showProgressBar: false,
-          showCloseButton: false,
-        );
-      });
+      tearDown(Toastr.resetConfig);
 
       test('updates position', () {
         Toastr.configure(position: ToastrPosition.bottomCenter);
@@ -671,10 +686,11 @@ void main() {
   });
 
   group('ToastrTheme', () {
-    test('has light and dark values', () {
-      expect(ToastrTheme.values, hasLength(2));
+    test('has light, dark, and system values', () {
+      expect(ToastrTheme.values, hasLength(3));
       expect(ToastrTheme.values, contains(ToastrTheme.light));
       expect(ToastrTheme.values, contains(ToastrTheme.dark));
+      expect(ToastrTheme.values, contains(ToastrTheme.system));
     });
   });
 
@@ -847,31 +863,26 @@ void main() {
   });
 
   group('Toastr configure new options', () {
+    tearDown(Toastr.resetConfig);
+
     test('configure sets maxWidth', () {
       Toastr.configure(maxWidth: 500);
       expect(Toastr.defaultConfig.maxWidth, 500);
-      // Reset
-      Toastr.configure(maxWidth: 350);
     });
 
     test('configure sets theme', () {
       Toastr.configure(theme: ToastrTheme.dark);
       expect(Toastr.defaultConfig.theme, ToastrTheme.dark);
-      // Reset
-      Toastr.configure(theme: ToastrTheme.light);
     });
 
     test('configure sets reverseOrder', () {
       Toastr.configure(reverseOrder: true);
       expect(Toastr.defaultConfig.reverseOrder, isTrue);
-      // Reset
-      Toastr.configure(reverseOrder: false);
     });
 
     test('configure sets margin', () {
       Toastr.configure(margin: const EdgeInsets.all(32));
       expect(Toastr.defaultConfig.margin, const EdgeInsets.all(32));
-      // Reset — use copyWith to clear margin
     });
   });
 
@@ -1049,6 +1060,7 @@ void main() {
   });
 
   group('Toastr configure v2.3.0 options', () {
+    tearDown(Toastr.resetConfig);
     test('configure sets haptic feedback', () {
       Toastr.configure(enableHapticFeedback: true);
       expect(Toastr.defaultConfig.enableHapticFeedback, isTrue);
@@ -1184,6 +1196,401 @@ void main() {
 
       expect(find.text('New screen toast'), findsOneWidget);
       service.clearAll();
+    });
+  });
+
+  // ===== v2.6.0 Fixes & Features Tests =====
+  group('v2.6.0 fixes and features', () {
+    tearDown(() {
+      ToastrService.instance.clearAll();
+      Toastr.resetConfig();
+    });
+
+    test('Toastr.resetConfig restores defaults and clears nullable overrides',
+        () {
+      Toastr.configure(
+        position: ToastrPosition.topLeft,
+        duration: const Duration(seconds: 12),
+        margin: const EdgeInsets.all(24),
+        borderRadius: BorderRadius.circular(20),
+        theme: ToastrTheme.system,
+        compact: true,
+        maxVisible: 4,
+        queueStrategy: ToastrQueueStrategy.dropOldest,
+      );
+
+      Toastr.resetConfig();
+
+      expect(Toastr.defaultConfig.position, ToastrPosition.bottomCenter);
+      expect(Toastr.defaultConfig.duration, const Duration(seconds: 5));
+      expect(Toastr.defaultConfig.margin, isNull);
+      expect(Toastr.defaultConfig.borderRadius, isNull);
+      expect(Toastr.defaultConfig.theme, ToastrTheme.light);
+      expect(Toastr.defaultConfig.compact, isFalse);
+      expect(ToastrService.instance.maxVisible, 1);
+      expect(ToastrService.instance.queueStrategy, ToastrQueueStrategy.queue);
+    });
+
+    testWidgets('onDismiss fires exactly once on auto-dismiss', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      var dismissCount = 0;
+
+      Toastr.success(
+        'Auto dismiss test',
+        duration: const Duration(milliseconds: 200),
+        onDismiss: () => dismissCount++,
+      );
+      await tester.pump();
+      expect(find.text('Auto dismiss test'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+
+      expect(dismissCount, 1);
+      expect(ToastrService.instance.activeCount, 0);
+    });
+
+    testWidgets('onDismiss fires exactly once on manual tap dismiss',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      var dismissCount = 0;
+
+      Toastr.info(
+        'Tap to dismiss',
+        duration: const Duration(seconds: 5),
+        onDismiss: () => dismissCount++,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      await tester.tap(find.text('Tap to dismiss'));
+      await tester.pumpAndSettle();
+
+      expect(dismissCount, 1);
+      expect(ToastrService.instance.activeCount, 0);
+    });
+
+    testWidgets('onDismiss fires exactly once on programmatic dismiss',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      var dismissCount = 0;
+
+      final id = Toastr.info(
+        'Programmatic dismiss',
+        duration: const Duration(seconds: 5),
+        onDismiss: () => dismissCount++,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      Toastr.dismiss(id);
+      await tester.pumpAndSettle();
+
+      expect(dismissCount, 1);
+      expect(ToastrService.instance.activeCount, 0);
+    });
+
+    testWidgets('Toastr.promise transitions from loading to success',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final completer = Completer<String>();
+
+      final future = Toastr.promise<String>(
+        completer.future,
+        loading: 'Saving...',
+        successBuilder: (data) => 'Saved $data',
+        successDuration: const Duration(milliseconds: 300),
+      );
+      await tester.pump();
+      expect(find.text('Saving...'), findsOneWidget);
+
+      completer.complete('profile');
+      final result = await future;
+      await tester.pump();
+
+      expect(result, 'profile');
+      expect(find.text('Saved profile'), findsOneWidget);
+
+      // Auto-dismisses after successDuration
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(ToastrService.instance.activeCount, 0);
+    });
+
+    testWidgets('Future.withToastr transitions from loading to error',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final completer = Completer<String>();
+
+      final future = completer.future.withToastr(
+        loading: 'Working...',
+        errorBuilder: (e) => 'Failed: $e',
+        errorDuration: const Duration(milliseconds: 300),
+      );
+      await tester.pump();
+      expect(find.text('Working...'), findsOneWidget);
+
+      completer.completeError('network');
+      await expectLater(future, throwsA('network'));
+      await tester.pump();
+
+      expect(find.text('Failed: network'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(ToastrService.instance.activeCount, 0);
+    });
+
+    testWidgets('ToastrService.update transitions loading toast and dismisses',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final id = Toastr.loading('Uploading...');
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('Uploading...'), findsOneWidget);
+
+      ToastrService.instance.update(
+        id,
+        const ToastrConfig(
+          type: ToastrType.success,
+          message: 'Upload complete',
+          duration: Duration(milliseconds: 250),
+          showProgressBar: true,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Upload complete'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(ToastrService.instance.activeCount, 0);
+    });
+
+    testWidgets('ToastrTheme.dark applies dark surface to blank toast',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ToastrWidget(
+                config: ToastrConfig(
+                  type: ToastrType.blank,
+                  message: 'Dark blank',
+                  theme: ToastrTheme.dark,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final container = tester
+          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+          .first;
+      final decoration = container.decoration as BoxDecoration?;
+      expect(decoration?.color, const Color(0xFF1C1917));
+    });
+
+    testWidgets('ToastrTheme.system adapts to light and dark ThemeData',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: const Scaffold(
+            body: Center(
+              child: ToastrWidget(
+                config: ToastrConfig(
+                  type: ToastrType.blank,
+                  message: 'System dark',
+                  theme: ToastrTheme.system,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+
+      var container = tester
+          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+          .first;
+      expect(
+        (container.decoration as BoxDecoration?)?.color,
+        const Color(0xFF1C1917),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(),
+          home: const Scaffold(
+            body: Center(
+              child: ToastrWidget(
+                config: ToastrConfig(
+                  type: ToastrType.blank,
+                  message: 'System light',
+                  theme: ToastrTheme.system,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+
+      container = tester
+          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+          .first;
+      expect(
+        (container.decoration as BoxDecoration?)?.color,
+        const Color(0xFFFFFFFF),
+      );
+    });
+
+    testWidgets('avoidKeyboard lifts bottom toast above viewInsets.bottom',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              viewInsets: const EdgeInsets.only(bottom: 300),
+            ),
+            child: child!,
+          ),
+          home: const Scaffold(),
+        ),
+      );
+
+      Toastr.custom(
+        const ToastrConfig(
+          type: ToastrType.info,
+          message: 'Above keyboard',
+          position: ToastrPosition.bottomCenter,
+          avoidKeyboard: true,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final screenHeight =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      final toastBottom = tester.getBottomLeft(find.text('Above keyboard')).dy;
+      // Keyboard inset is 300 -> toast must be above screenHeight - 300.
+      expect(toastBottom, lessThan(screenHeight - 300));
+      Toastr.clearAll();
+      await tester.pump();
+    });
+
+    testWidgets('compact mode renders with tighter layout than normal mode',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                ToastrWidget(
+                  key: ValueKey('normal'),
+                  config: ToastrConfig(
+                    type: ToastrType.info,
+                    message: 'Normal toast',
+                    compact: false,
+                  ),
+                ),
+                ToastrWidget(
+                  key: ValueKey('compact'),
+                  config: ToastrConfig(
+                    type: ToastrType.info,
+                    message: 'Compact toast',
+                    compact: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final normalSize = tester.getSize(find.byKey(const ValueKey('normal')));
+      final compactSize = tester.getSize(find.byKey(const ValueKey('compact')));
+      expect(compactSize.height, lessThan(normalSize.height));
+    });
+
+    testWidgets('SwipeDismissDirection.both supports horizontal and vertical',
+        (tester) async {
+      var dismissedH = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ToastrWidget(
+                config: const ToastrConfig(
+                  type: ToastrType.info,
+                  message: 'Swipe both H',
+                  swipeDismissDirection: SwipeDismissDirection.both,
+                ),
+                onDismiss: () => dismissedH = true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.drag(find.text('Swipe both H'), const Offset(150, 0));
+      await tester.pumpAndSettle();
+      expect(dismissedH, isTrue);
+
+      var dismissedV = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ToastrWidget(
+                key: const ValueKey('vertical-test'),
+                config: const ToastrConfig(
+                  type: ToastrType.info,
+                  message: 'Swipe both V',
+                  swipeDismissDirection: SwipeDismissDirection.both,
+                ),
+                onDismiss: () => dismissedV = true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.drag(find.text('Swipe both V'), const Offset(0, -150));
+      await tester.pumpAndSettle();
+      expect(dismissedV, isTrue);
+    });
+
+    testWidgets('does not overflow horizontally on narrow screens',
+        (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 640)
+        ..devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      Toastr.info(
+        'A fairly long notification message that should wrap cleanly on narrow screens',
+        position: ToastrPosition.topRight,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(tester.takeException(), isNull);
+      Toastr.clearAll();
+      await tester.pump();
+    });
+
+    testWidgets('returns empty id gracefully when no Overlay is mounted',
+        (tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      final id = Toastr.success('No overlay');
+      expect(id, isEmpty);
+      expect(tester.takeException(), isNull);
+      Toastr.clearAll();
+      await tester.pump();
     });
   });
 }

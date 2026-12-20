@@ -35,7 +35,7 @@ class ToastrConfig {
     this.useTypeColors = true,
     this.showTypeIcons = false,
     this.showDuration = const Duration(milliseconds: 300),
-    this.hideDuration = const Duration(milliseconds: 1000),
+    this.hideDuration = const Duration(milliseconds: 400),
     this.position = ToastrPosition.topRight,
     this.showMethod = ToastrShowMethod.fadeIn,
     this.hideMethod = ToastrHideMethod.fadeOut,
@@ -161,7 +161,7 @@ class ToastrConfig {
   /// Custom container decoration to override the default style
   final BoxDecoration? containerDecoration;
 
-  /// Color theme for the toast (light or dark)
+  /// Color theme for the toast (light, dark, or system)
   final ToastrTheme theme;
 
   /// Whether new toasts should appear at the bottom of the stack
@@ -400,6 +400,9 @@ enum ToastrTheme {
 
   /// Dark theme: dark background, light text
   dark,
+
+  /// System theme: automatically adapts to `Theme.of(context).brightness`
+  system,
 }
 
 /// Direction in which a toast can be swiped to dismiss

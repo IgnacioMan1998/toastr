@@ -269,12 +269,12 @@ class _ToastrDemoScreenState extends State<ToastrDemoScreen> {
                             message: 'Custom scale + fade animation!',
                             enterAnimationBuilder: (child, animation) =>
                                 ScaleTransition(
-                                  scale: animation,
-                                  child: FadeTransition(
-                                    opacity: animation,
-                                    child: child,
-                                  ),
-                                ),
+                              scale: animation,
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
+                              ),
+                            ),
                           ),
                         ),
                       ),
