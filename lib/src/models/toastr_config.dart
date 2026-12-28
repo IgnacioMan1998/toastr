@@ -25,57 +25,82 @@ class ToastrConfig {
     required this.type,
     required this.message,
     this.title,
-    this.duration = const Duration(seconds: 5),
+    Duration? duration,
+    @Deprecated('This option has no effect and will be removed in 3.0.0.')
     this.extendedTimeout,
-    this.dismissible = true,
-    this.showCloseButton = false,
+    bool? dismissible,
+    bool? showCloseButton,
     this.customIcon,
     this.backgroundColor,
     this.textColor,
     ToastrStyle? style,
     bool? useTypeColors,
     bool? showTypeIcons,
-    this.showDuration = const Duration(milliseconds: 300),
-    this.hideDuration = const Duration(milliseconds: 400),
-    this.position = ToastrPosition.topRight,
-    this.showMethod = ToastrShowMethod.fadeIn,
-    this.hideMethod = ToastrHideMethod.fadeOut,
-    this.showEasing = Curves.easeOut,
-    this.hideEasing = Curves.easeIn,
-    this.showProgressBar = false,
-    this.preventDuplicates = false,
+    Duration? showDuration,
+    Duration? hideDuration,
+    ToastrPosition? position,
+    ToastrShowMethod? showMethod,
+    ToastrHideMethod? hideMethod,
+    Curve? showEasing,
+    Curve? hideEasing,
+    bool? showProgressBar,
+    bool? preventDuplicates,
     this.duplicateKey,
     this.onTap,
     this.onDismiss,
     this.content,
-    this.maxWidth = 350,
+    double? maxWidth,
     this.margin,
     this.accentColor,
     this.containerDecoration,
-    this.theme = ToastrTheme.system,
-    this.reverseOrder = false,
+    ToastrTheme? theme,
+    bool? reverseOrder,
     this.action,
-    this.enableHapticFeedback = false,
-    this.hapticFeedbackType = HapticFeedbackType.light,
-    this.swipeDismissDirection = SwipeDismissDirection.horizontal,
+    bool? enableHapticFeedback,
+    HapticFeedbackType? hapticFeedbackType,
+    SwipeDismissDirection? swipeDismissDirection,
     this.enterAnimationBuilder,
     this.exitAnimationBuilder,
-    this.compact = false,
+    bool? compact,
     this.borderRadius,
-    this.avoidKeyboard = true,
+    bool? avoidKeyboard,
+    @Deprecated('This option has no effect and will be removed in 3.0.0.')
     this.stackOverlap,
-    this.showCircularProgress = false,
-    this.gutter = 8,
+    @Deprecated('This option has no effect and will be removed in 3.0.0.')
+    bool? showCircularProgress,
+    double? gutter,
     this.iconTheme,
     this.titleStyle,
     this.messageStyle,
-  })  : style = style ??
+  })  : _style = style ??
             (useTypeColors == null
-                ? ToastrStyle.card
+                ? null
                 : useTypeColors == true
                     ? ToastrStyle.filled
                     : ToastrStyle.translucent),
-        _showTypeIcons = showTypeIcons;
+        _showTypeIcons = showTypeIcons,
+        _duration = duration,
+        _dismissible = dismissible,
+        _showCloseButton = showCloseButton,
+        _showDuration = showDuration,
+        _hideDuration = hideDuration,
+        _position = position,
+        _showMethod = showMethod,
+        _hideMethod = hideMethod,
+        _showEasing = showEasing,
+        _hideEasing = hideEasing,
+        _showProgressBar = showProgressBar,
+        _preventDuplicates = preventDuplicates,
+        _maxWidth = maxWidth,
+        _theme = theme,
+        _reverseOrder = reverseOrder,
+        _enableHapticFeedback = enableHapticFeedback,
+        _hapticFeedbackType = hapticFeedbackType,
+        _swipeDismissDirection = swipeDismissDirection,
+        _compact = compact,
+        _avoidKeyboard = avoidKeyboard,
+        _showCircularProgress = showCircularProgress,
+        _gutter = gutter;
 
   /// The type of toastr notification
   final ToastrType type;
@@ -87,16 +112,20 @@ class ToastrConfig {
   final String? title;
 
   /// Duration for which the toastr should be visible
-  final Duration duration;
+  Duration get duration => _duration ?? const Duration(seconds: 5);
+  final Duration? _duration;
 
   /// Extended timeout when hovering over the toast
+  @Deprecated('This option has no effect and will be removed in 3.0.0.')
   final Duration? extendedTimeout;
 
   /// Whether the toastr can be dismissed by tapping
-  final bool dismissible;
+  bool get dismissible => _dismissible ?? true;
+  final bool? _dismissible;
 
   /// Whether to show a close button
-  final bool showCloseButton;
+  bool get showCloseButton => _showCloseButton ?? false;
+  final bool? _showCloseButton;
 
   /// Custom icon to override the default type icon
   final Widget? customIcon;
@@ -108,7 +137,8 @@ class ToastrConfig {
   final Color? textColor;
 
   /// Visual style of the toast surface. Defaults to [ToastrStyle.card].
-  final ToastrStyle style;
+  ToastrStyle get style => _style ?? ToastrStyle.card;
+  final ToastrStyle? _style;
 
   /// Whether the toast type's color is applied to the whole toast surface.
   ///
@@ -125,31 +155,42 @@ class ToastrConfig {
   bool get showTypeIcons => _showTypeIcons ?? style == ToastrStyle.card;
 
   /// Animation duration for show
-  final Duration showDuration;
+  Duration get showDuration =>
+      _showDuration ?? const Duration(milliseconds: 300);
+  final Duration? _showDuration;
 
   /// Animation duration for hide
-  final Duration hideDuration;
+  Duration get hideDuration =>
+      _hideDuration ?? const Duration(milliseconds: 400);
+  final Duration? _hideDuration;
 
   /// Position of the toastr on screen
-  final ToastrPosition position;
+  ToastrPosition get position => _position ?? ToastrPosition.topRight;
+  final ToastrPosition? _position;
 
   /// Show animation type
-  final ToastrShowMethod showMethod;
+  ToastrShowMethod get showMethod => _showMethod ?? ToastrShowMethod.fadeIn;
+  final ToastrShowMethod? _showMethod;
 
   /// Hide animation type
-  final ToastrHideMethod hideMethod;
+  ToastrHideMethod get hideMethod => _hideMethod ?? ToastrHideMethod.fadeOut;
+  final ToastrHideMethod? _hideMethod;
 
   /// Show easing curve
-  final Curve showEasing;
+  Curve get showEasing => _showEasing ?? Curves.easeOut;
+  final Curve? _showEasing;
 
   /// Hide easing curve
-  final Curve hideEasing;
+  Curve get hideEasing => _hideEasing ?? Curves.easeIn;
+  final Curve? _hideEasing;
 
   /// Whether to enable progress bar
-  final bool showProgressBar;
+  bool get showProgressBar => _showProgressBar ?? false;
+  final bool? _showProgressBar;
 
   /// Whether the notification should prevent duplicates
-  final bool preventDuplicates;
+  bool get preventDuplicates => _preventDuplicates ?? false;
+  final bool? _preventDuplicates;
 
   /// Unique identifier for preventing duplicates
   final String? duplicateKey;
@@ -164,7 +205,8 @@ class ToastrConfig {
   final Widget? content;
 
   /// Maximum width of the toast (default: 350)
-  final double maxWidth;
+  double get maxWidth => _maxWidth ?? 350;
+  final double? _maxWidth;
 
   /// Custom margin/offset from screen edges
   final EdgeInsets? margin;
@@ -176,22 +218,29 @@ class ToastrConfig {
   final BoxDecoration? containerDecoration;
 
   /// Color theme for the toast (light, dark, or system)
-  final ToastrTheme theme;
+  ToastrTheme get theme => _theme ?? ToastrTheme.system;
+  final ToastrTheme? _theme;
 
   /// Whether new toasts should appear at the bottom of the stack
-  final bool reverseOrder;
+  bool get reverseOrder => _reverseOrder ?? false;
+  final bool? _reverseOrder;
 
   /// Optional action button displayed inside the toast
   final ToastrAction? action;
 
   /// Whether to trigger haptic feedback when the toast appears
-  final bool enableHapticFeedback;
+  bool get enableHapticFeedback => _enableHapticFeedback ?? false;
+  final bool? _enableHapticFeedback;
 
   /// Type of haptic feedback to trigger
-  final HapticFeedbackType hapticFeedbackType;
+  HapticFeedbackType get hapticFeedbackType =>
+      _hapticFeedbackType ?? HapticFeedbackType.light;
+  final HapticFeedbackType? _hapticFeedbackType;
 
   /// Direction in which the toast can be swiped to dismiss
-  final SwipeDismissDirection swipeDismissDirection;
+  SwipeDismissDirection get swipeDismissDirection =>
+      _swipeDismissDirection ?? SwipeDismissDirection.horizontal;
+  final SwipeDismissDirection? _swipeDismissDirection;
 
   /// Custom enter animation builder. Receives the child widget and animation value (0→1).
   final Widget Function(Widget child, Animation<double> animation)?
@@ -202,25 +251,31 @@ class ToastrConfig {
       exitAnimationBuilder;
 
   /// Use compact layout with reduced padding, font and icon sizes.
-  final bool compact;
+  bool get compact => _compact ?? false;
+  final bool? _compact;
 
   /// Custom border radius for the toast container.
   /// When set, overrides the default `BorderRadius.circular(8)`.
   final BorderRadius? borderRadius;
 
   /// Whether to automatically move the toast above the keyboard when it appears.
-  final bool avoidKeyboard;
+  bool get avoidKeyboard => _avoidKeyboard ?? true;
+  final bool? _avoidKeyboard;
 
   /// Vertical overlap (in logical pixels) between stacked toasts at the same position.
   /// Positive values make toasts overlap by that amount.
+  @Deprecated('This option has no effect and will be removed in 3.0.0.')
   final double? stackOverlap;
 
   /// Whether to show a circular countdown progress indicator instead of a linear bar.
-  final bool showCircularProgress;
+  @Deprecated('This option has no effect and will be removed in 3.0.0.')
+  bool get showCircularProgress => _showCircularProgress ?? false;
+  final bool? _showCircularProgress;
 
   /// Spacing (in logical pixels) between stacked toasts at the same position.
   /// Mirrors react-hot-toast's `gutter` prop.
-  final double gutter;
+  double get gutter => _gutter ?? 8;
+  final double? _gutter;
 
   /// Custom icon theme to override type-based icon colors.
   /// [ToastrIconTheme.primary] sets the circle/background color.
@@ -291,52 +346,102 @@ class ToastrConfig {
         type: type ?? this.type,
         message: message ?? this.message,
         title: title ?? this.title,
-        duration: duration ?? this.duration,
+        duration: duration ?? _duration,
         extendedTimeout: extendedTimeout ?? this.extendedTimeout,
-        dismissible: dismissible ?? this.dismissible,
-        showCloseButton: showCloseButton ?? this.showCloseButton,
+        dismissible: dismissible ?? _dismissible,
+        showCloseButton: showCloseButton ?? _showCloseButton,
         customIcon: customIcon ?? this.customIcon,
         backgroundColor: backgroundColor ?? this.backgroundColor,
         textColor: textColor ?? this.textColor,
-        style: style ?? (useTypeColors == null ? this.style : null),
+        style: style ?? (useTypeColors == null ? _style : null),
         useTypeColors: useTypeColors,
         showTypeIcons: showTypeIcons ?? _showTypeIcons,
-        showDuration: showDuration ?? this.showDuration,
-        hideDuration: hideDuration ?? this.hideDuration,
-        position: position ?? this.position,
-        showMethod: showMethod ?? this.showMethod,
-        hideMethod: hideMethod ?? this.hideMethod,
-        showEasing: showEasing ?? this.showEasing,
-        hideEasing: hideEasing ?? this.hideEasing,
-        showProgressBar: showProgressBar ?? this.showProgressBar,
-        preventDuplicates: preventDuplicates ?? this.preventDuplicates,
+        showDuration: showDuration ?? _showDuration,
+        hideDuration: hideDuration ?? _hideDuration,
+        position: position ?? _position,
+        showMethod: showMethod ?? _showMethod,
+        hideMethod: hideMethod ?? _hideMethod,
+        showEasing: showEasing ?? _showEasing,
+        hideEasing: hideEasing ?? _hideEasing,
+        showProgressBar: showProgressBar ?? _showProgressBar,
+        preventDuplicates: preventDuplicates ?? _preventDuplicates,
         duplicateKey: duplicateKey ?? this.duplicateKey,
         onTap: onTap ?? this.onTap,
         onDismiss: onDismiss ?? this.onDismiss,
         content: content ?? this.content,
-        maxWidth: maxWidth ?? this.maxWidth,
+        maxWidth: maxWidth ?? _maxWidth,
         margin: margin ?? this.margin,
         accentColor: accentColor ?? this.accentColor,
         containerDecoration: containerDecoration ?? this.containerDecoration,
-        theme: theme ?? this.theme,
-        reverseOrder: reverseOrder ?? this.reverseOrder,
+        theme: theme ?? _theme,
+        reverseOrder: reverseOrder ?? _reverseOrder,
         action: action ?? this.action,
-        enableHapticFeedback: enableHapticFeedback ?? this.enableHapticFeedback,
-        hapticFeedbackType: hapticFeedbackType ?? this.hapticFeedbackType,
-        swipeDismissDirection:
-            swipeDismissDirection ?? this.swipeDismissDirection,
+        enableHapticFeedback: enableHapticFeedback ?? _enableHapticFeedback,
+        hapticFeedbackType: hapticFeedbackType ?? _hapticFeedbackType,
+        swipeDismissDirection: swipeDismissDirection ?? _swipeDismissDirection,
         enterAnimationBuilder:
             enterAnimationBuilder ?? this.enterAnimationBuilder,
         exitAnimationBuilder: exitAnimationBuilder ?? this.exitAnimationBuilder,
-        compact: compact ?? this.compact,
+        compact: compact ?? _compact,
         borderRadius: borderRadius ?? this.borderRadius,
-        avoidKeyboard: avoidKeyboard ?? this.avoidKeyboard,
+        avoidKeyboard: avoidKeyboard ?? _avoidKeyboard,
         stackOverlap: stackOverlap ?? this.stackOverlap,
-        showCircularProgress: showCircularProgress ?? this.showCircularProgress,
-        gutter: gutter ?? this.gutter,
+        showCircularProgress: showCircularProgress ?? _showCircularProgress,
+        gutter: gutter ?? _gutter,
         iconTheme: iconTheme ?? this.iconTheme,
         titleStyle: titleStyle ?? this.titleStyle,
         messageStyle: messageStyle ?? this.messageStyle,
+      );
+
+  /// Returns this config with every value that was not set explicitly taken
+  /// from [defaults].
+  ToastrConfig withDefaults(ToastrConfig defaults) => defaults.copyWith(
+        type: type,
+        message: message,
+        title: title,
+        duration: _duration,
+        extendedTimeout: extendedTimeout,
+        dismissible: _dismissible,
+        showCloseButton: _showCloseButton,
+        customIcon: customIcon,
+        backgroundColor: backgroundColor,
+        textColor: textColor,
+        style: _style,
+        showTypeIcons: _showTypeIcons,
+        showDuration: _showDuration,
+        hideDuration: _hideDuration,
+        position: _position,
+        showMethod: _showMethod,
+        hideMethod: _hideMethod,
+        showEasing: _showEasing,
+        hideEasing: _hideEasing,
+        showProgressBar: _showProgressBar,
+        preventDuplicates: _preventDuplicates,
+        duplicateKey: duplicateKey,
+        onTap: onTap,
+        onDismiss: onDismiss,
+        content: content,
+        maxWidth: _maxWidth,
+        margin: margin,
+        accentColor: accentColor,
+        containerDecoration: containerDecoration,
+        theme: _theme,
+        reverseOrder: _reverseOrder,
+        action: action,
+        enableHapticFeedback: _enableHapticFeedback,
+        hapticFeedbackType: _hapticFeedbackType,
+        swipeDismissDirection: _swipeDismissDirection,
+        enterAnimationBuilder: enterAnimationBuilder,
+        exitAnimationBuilder: exitAnimationBuilder,
+        compact: _compact,
+        borderRadius: borderRadius,
+        avoidKeyboard: _avoidKeyboard,
+        stackOverlap: stackOverlap,
+        showCircularProgress: _showCircularProgress,
+        gutter: _gutter,
+        iconTheme: iconTheme,
+        titleStyle: titleStyle,
+        messageStyle: messageStyle,
       );
 
   /// Generates a key for duplicate detection

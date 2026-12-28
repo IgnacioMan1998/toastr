@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import '../models/toastr_config.dart';
 import '../models/toastr_type.dart';
 
@@ -85,6 +85,52 @@ class ToastrValidator {
     );
 
     return cleaned.trim();
+  }
+
+  /// Prepares [config] for display without ever throwing.
+  ///
+  /// Text is shown as is: Flutter never interprets it as HTML, so there is
+  /// nothing to strip. Long messages are shortened and out-of-range durations
+  /// are clamped.
+  ///
+  /// Returns `null` when there is nothing to show, that is, when message,
+  /// title and custom content are all empty.
+  static ToastrConfig? normalizeConfig(ToastrConfig config) {
+    var message = config.message.trim();
+    final hasTitle = config.title?.trim().isNotEmpty ?? false;
+    if (message.isEmpty && !hasTitle && config.content == null) return null;
+
+    final characters = message.characters;
+    if (characters.length > ToastrSecurityConfig.maxMessageLength) {
+      message =
+          '${characters.take(ToastrSecurityConfig.maxMessageLength - 3)}...';
+    }
+
+    return config.copyWith(
+      message: message,
+      duration: config.type == ToastrType.loading
+          ? config.duration
+          : _clamp(
+              config.duration,
+              ToastrSecurityConfig.minDuration,
+              ToastrSecurityConfig.maxDuration,
+            ),
+      showDuration: _clamp(
+        config.showDuration,
+        Duration.zero,
+        ToastrSecurityConfig.maxAnimationDuration,
+      ),
+      hideDuration: _clamp(
+        config.hideDuration,
+        Duration.zero,
+        ToastrSecurityConfig.maxAnimationDuration,
+      ),
+    );
+  }
+
+  static Duration _clamp(Duration value, Duration min, Duration max) {
+    if (value < min) return min;
+    return value > max ? max : value;
   }
 
   /// Validates if a ToastrConfig is properly configured with security checks

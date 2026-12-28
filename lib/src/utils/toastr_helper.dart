@@ -63,6 +63,7 @@ class Toastr {
     bool? showProgressBar,
     bool? showCloseButton,
     bool? preventDuplicates,
+    ToastrAction? action,
     VoidCallback? onTap,
     VoidCallback? onDismiss,
   }) =>
@@ -75,6 +76,7 @@ class Toastr {
         showProgressBar: showProgressBar,
         showCloseButton: showCloseButton,
         preventDuplicates: preventDuplicates,
+        action: action,
         onTap: onTap,
         onDismiss: onDismiss,
       );
@@ -88,6 +90,7 @@ class Toastr {
     bool? showProgressBar,
     bool? showCloseButton,
     bool? preventDuplicates,
+    ToastrAction? action,
     VoidCallback? onTap,
     VoidCallback? onDismiss,
   }) =>
@@ -100,48 +103,16 @@ class Toastr {
         showProgressBar: showProgressBar,
         showCloseButton: showCloseButton,
         preventDuplicates: preventDuplicates,
+        action: action,
         onTap: onTap,
         onDismiss: onDismiss,
       ));
-
-  /// Auto-detect toast type from message content.
-  ///
-  /// Uses word-boundary matching to avoid false positives like
-  /// "Error successfully handled" being detected as error.
-  /// Only matches when keywords appear as standalone words.
-  /// Defaults to [ToastrType.info] when no match is found.
-  static ToastrType _detectTypeFromMessage(String message) {
-    final lowerMessage = message.toLowerCase();
-
-    bool hasWord(String word) => RegExp('\\b$word\\b').hasMatch(lowerMessage);
-
-    if (lowerMessage.startsWith('success') ||
-        hasWord('succeeded') ||
-        hasWord('completed') ||
-        hasWord('created')) {
-      return ToastrType.success;
-    }
-
-    if (hasWord('error') ||
-        hasWord('failed') ||
-        hasWord('failure') ||
-        hasWord('invalid')) {
-      return ToastrType.error;
-    }
-
-    if (hasWord('warning') || hasWord('caution') || hasWord('attention')) {
-      return ToastrType.warning;
-    }
-
-    return ToastrType.info;
-  }
 
   // ---------------------------------------------------------------------------
   // Public API
   // ---------------------------------------------------------------------------
 
-  /// Quick method to show a toast with just a message (auto-detects type from
-  /// message content). Pass [type] to override detection.
+  /// Shows a neutral toast with just a message. Pass [type] for a semantic one.
   ///
   /// Returns the toast ID.
   static String show(
@@ -153,11 +124,12 @@ class Toastr {
     bool? showProgressBar,
     bool? showCloseButton,
     bool? preventDuplicates,
+    ToastrAction? action,
     VoidCallback? onTap,
     VoidCallback? onDismiss,
   }) =>
       _showPreset(
-        type ?? _detectTypeFromMessage(message),
+        type ?? ToastrType.blank,
         message,
         title: title,
         duration: duration,
@@ -165,6 +137,7 @@ class Toastr {
         showProgressBar: showProgressBar,
         showCloseButton: showCloseButton,
         preventDuplicates: preventDuplicates,
+        action: action,
         onTap: onTap,
         onDismiss: onDismiss,
       );
@@ -177,6 +150,7 @@ class Toastr {
           bool? showProgressBar,
           bool? showCloseButton,
           bool? preventDuplicates,
+          ToastrAction? action,
           VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
       _showPreset(ToastrType.success, message,
@@ -186,6 +160,7 @@ class Toastr {
           showProgressBar: showProgressBar,
           showCloseButton: showCloseButton,
           preventDuplicates: preventDuplicates,
+          action: action,
           onTap: onTap,
           onDismiss: onDismiss);
 
@@ -197,6 +172,7 @@ class Toastr {
           bool? showProgressBar,
           bool? showCloseButton,
           bool? preventDuplicates,
+          ToastrAction? action,
           VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
       _showPreset(ToastrType.error, message,
@@ -206,6 +182,7 @@ class Toastr {
           showProgressBar: showProgressBar,
           showCloseButton: showCloseButton,
           preventDuplicates: preventDuplicates,
+          action: action,
           onTap: onTap,
           onDismiss: onDismiss);
 
@@ -217,6 +194,7 @@ class Toastr {
           bool? showProgressBar,
           bool? showCloseButton,
           bool? preventDuplicates,
+          ToastrAction? action,
           VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
       _showPreset(ToastrType.warning, message,
@@ -226,6 +204,7 @@ class Toastr {
           showProgressBar: showProgressBar,
           showCloseButton: showCloseButton,
           preventDuplicates: preventDuplicates,
+          action: action,
           onTap: onTap,
           onDismiss: onDismiss);
 
@@ -237,6 +216,7 @@ class Toastr {
           bool? showProgressBar,
           bool? showCloseButton,
           bool? preventDuplicates,
+          ToastrAction? action,
           VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
       _showPreset(ToastrType.info, message,
@@ -246,6 +226,7 @@ class Toastr {
           showProgressBar: showProgressBar,
           showCloseButton: showCloseButton,
           preventDuplicates: preventDuplicates,
+          action: action,
           onTap: onTap,
           onDismiss: onDismiss);
 
@@ -263,6 +244,7 @@ class Toastr {
           {String? title,
           ToastrPosition? position,
           bool? showCloseButton,
+          ToastrAction? action,
           VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
       _service.show(
@@ -270,13 +252,13 @@ class Toastr {
                 title: title,
                 position: position,
                 showCloseButton: showCloseButton,
+                action: action,
                 onTap: onTap,
                 onDismiss: onDismiss)
             .copyWith(
           duration: const Duration(days: 365),
           showProgressBar: false,
           preventDuplicates: false,
-          showCloseButton: showCloseButton ?? false,
         ),
       );
 
@@ -288,6 +270,7 @@ class Toastr {
           bool? showProgressBar,
           bool? showCloseButton,
           bool? preventDuplicates,
+          ToastrAction? action,
           VoidCallback? onTap,
           VoidCallback? onDismiss}) =>
       _showPreset(ToastrType.blank, message,
@@ -297,6 +280,7 @@ class Toastr {
           showProgressBar: showProgressBar,
           showCloseButton: showCloseButton,
           preventDuplicates: preventDuplicates,
+          action: action,
           onTap: onTap,
           onDismiss: onDismiss);
 
@@ -342,7 +326,7 @@ class Toastr {
     try {
       final result = await future;
       final successMsg = successBuilder?.call(result) ?? success;
-      _service.update(
+      _settle(
         toastId,
         _defaultConfig.copyWith(
           type: ToastrType.success,
@@ -354,18 +338,23 @@ class Toastr {
       return result;
     } on Object catch (e) {
       final errorMsg = errorBuilder?.call(e) ?? error;
-      _service.update(
+      _settle(
         toastId,
         _defaultConfig.copyWith(
           type: ToastrType.error,
           message: errorMsg,
           duration: errorDuration ?? const Duration(seconds: 4),
           position: position,
-          showCloseButton: true,
         ),
       );
       rethrow;
     }
+  }
+
+  /// Turns a loading toast into its result. If the loading toast is gone (for
+  /// example, the user dismissed it), the result is shown in a new one.
+  static void _settle(String toastId, ToastrConfig config) {
+    if (_service.update(toastId, config).isEmpty) _service.show(config);
   }
 
   /// A [TransitionBuilder] that provides an explicit [Overlay] for Toastr.
@@ -393,8 +382,11 @@ class Toastr {
 
   /// Show a custom toastr with full configuration options.
   ///
+  /// Values that [config] does not set come from [configure].
+  ///
   /// Returns the toast ID.
-  static String custom(ToastrConfig config) => _service.show(config);
+  static String custom(ToastrConfig config) =>
+      _service.show(config.withDefaults(_defaultConfig));
 
   /// Dismiss a specific toast by its [id].
   ///
@@ -434,7 +426,9 @@ class Toastr {
     bool? compact,
     BorderRadius? borderRadius,
     bool? avoidKeyboard,
+    @Deprecated('This option has no effect and will be removed in 3.0.0.')
     double? stackOverlap,
+    @Deprecated('This option has no effect and will be removed in 3.0.0.')
     bool? showCircularProgress,
     double? gutter,
     ToastrIconTheme? iconTheme,

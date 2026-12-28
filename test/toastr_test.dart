@@ -1675,6 +1675,169 @@ void main() {
       await tester.pump();
     });
   });
+
+  group('v2.8.0 usability', () {
+    Future<void> pumpHost(WidgetTester tester) async {
+      // Also resets the rate limit shared by the whole test file.
+      ToastrService.instance.dispose();
+      Toastr.resetConfig();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    }
+
+    Future<void> cleanUp(WidgetTester tester) async {
+      Toastr.clearAll();
+      Toastr.resetConfig();
+      await tester.pumpAndSettle();
+    }
+
+    ToastrConfig shownConfig(WidgetTester tester) =>
+        tester.widget<ToastrWidget>(find.byType(ToastrWidget)).config;
+
+    testWidgets('shows server text that looks like HTML without throwing',
+        (tester) async {
+      await pumpHost(tester);
+      const message = 'Unexpected <script>x</script> in javascript: url';
+
+      Toastr.error(message);
+      await tester.pump();
+
+      expect(find.text(message), findsOneWidget);
+      await cleanUp(tester);
+    });
+
+    testWidgets('ignores a toast with nothing to show', (tester) async {
+      await pumpHost(tester);
+
+      expect(Toastr.error('  '), isEmpty);
+      expect(tester.takeException(), isNull);
+      await cleanUp(tester);
+    });
+
+    testWidgets('clamps out-of-range durations instead of throwing',
+        (tester) async {
+      await pumpHost(tester);
+
+      Toastr.info('Long', duration: const Duration(hours: 1));
+      await tester.pump();
+
+      expect(shownConfig(tester).duration, ToastrSecurityConfig.maxDuration);
+      await cleanUp(tester);
+    });
+
+    testWidgets('custom uses global values unless the config sets them',
+        (tester) async {
+      await pumpHost(tester);
+      Toastr.configure(
+        style: ToastrStyle.filled,
+        position: ToastrPosition.topCenter,
+      );
+
+      Toastr.custom(const ToastrConfig(
+        type: ToastrType.info,
+        message: 'Custom',
+        position: ToastrPosition.center,
+      ));
+      await tester.pump();
+
+      expect(shownConfig(tester).style, ToastrStyle.filled);
+      expect(shownConfig(tester).position, ToastrPosition.center);
+      await cleanUp(tester);
+    });
+
+    testWidgets('show is neutral unless a type is given', (tester) async {
+      await pumpHost(tester);
+
+      Toastr.show('Error al guardar');
+      await tester.pump();
+
+      expect(shownConfig(tester).type, ToastrType.blank);
+      await cleanUp(tester);
+    });
+
+    testWidgets('presets accept an action', (tester) async {
+      await pumpHost(tester);
+      var undone = false;
+
+      Toastr.success(
+        'Deleted',
+        action: ToastrAction(label: 'Undo', onPressed: () => undone = true),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Undo'));
+
+      expect(undone, isTrue);
+      await cleanUp(tester);
+    });
+
+    testWidgets('a failed promise has no close button unless configured',
+        (tester) async {
+      await pumpHost(tester);
+
+      await expectLater(
+        Toastr.promise<void>(Future<void>.error('boom'), error: 'Failed'),
+        throwsA('boom'),
+      );
+      await tester.pump();
+
+      expect(find.text('Failed'), findsOneWidget);
+      expect(shownConfig(tester).showCloseButton, isFalse);
+      await cleanUp(tester);
+    });
+
+    testWidgets('a promise that settles while queued shows its result',
+        (tester) async {
+      await pumpHost(tester);
+      final first = Toastr.info('First');
+      await tester.pump();
+
+      await Toastr.promise<void>(
+        Future<void>.value(),
+        loading: 'Saving',
+        success: 'Saved',
+      );
+      Toastr.dismiss(first);
+      await tester.pump();
+
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Saving'), findsNothing);
+      await cleanUp(tester);
+    });
+
+    testWidgets('showMethod decides where the toast comes from',
+        (tester) async {
+      Future<Offset> initialOffset(ToastrShowMethod method) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ToastrWidget(
+                key: ValueKey(method),
+                config: ToastrConfig(
+                  type: ToastrType.blank,
+                  message: 'Move',
+                  showMethod: method,
+                ),
+              ),
+            ),
+          ),
+        ));
+        final start = tester.getCenter(find.text('Move'));
+        await tester.pump(const Duration(milliseconds: 1));
+        await tester.pump(const Duration(milliseconds: 400));
+        return start - tester.getCenter(find.text('Move'));
+      }
+
+      expect((await initialOffset(ToastrShowMethod.slideDown)).dy, lessThan(0));
+      expect(
+          (await initialOffset(ToastrShowMethod.slideUp)).dy, greaterThan(0));
+      expect(
+        (await initialOffset(ToastrShowMethod.slideLeft)).dx,
+        greaterThan(0),
+      );
+      expect(await initialOffset(ToastrShowMethod.show), Offset.zero);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
 }
 
 void _noOp() {}

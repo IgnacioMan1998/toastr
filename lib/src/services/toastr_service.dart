@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -257,26 +258,23 @@ class ToastrService with WidgetsBindingObserver {
   /// Show a toastr notification with the given configuration.
   ///
   /// Returns a unique toast ID that can be used to [dismiss] or [update] it,
-  /// or an empty string if the toast was ignored (rate-limited, duplicate,
-  /// dropped by queue strategy, or no [Overlay] is available).
+  /// or an empty string if the toast was ignored (nothing to show,
+  /// rate-limited, duplicate, dropped by queue strategy, or no [Overlay] is
+  /// available). It never throws because of the content of the message.
   String show(ToastrConfig config) {
     _ensureLifecycleRegistered();
     _discardUnmountedOverlayState();
 
-    if (!ToastrValidator.isValidConfig(config)) {
-      ToastrValidator.logSecurityEvent(
-        'INVALID_CONFIG',
-        'Configuration failed validation',
-      );
-      throw ArgumentError('Invalid toastr configuration');
-    }
-
-    if (_shouldThrottleNotifications()) {
-      ToastrValidator.logSecurityEvent('RATE_LIMIT', 'Too many notifications');
+    final secureConfig = ToastrValidator.normalizeConfig(config);
+    if (secureConfig == null) {
+      _debugLog('ignored a toast without message, title or content.');
       return '';
     }
 
-    final secureConfig = _sanitizeConfig(config);
+    if (_shouldThrottleNotifications()) {
+      _debugLog('ignored a toast: more than 50 in the last minute.');
+      return '';
+    }
 
     if (secureConfig.preventDuplicates &&
         _duplicateKeys.contains(secureConfig.key)) {
@@ -425,15 +423,28 @@ class ToastrService with WidgetsBindingObserver {
     }
   }
 
-  /// Update an existing toast identified by [id] with a new [config].
+  /// Update an existing toast, visible or queued, identified by [id] with a new
+  /// [config].
+  ///
+  /// Returns [id], or an empty string if the toast no longer exists. If
+  /// [config] has nothing to show, the toast is dismissed.
   String update(String id, ToastrConfig config) {
     if (id.isEmpty) return '';
 
-    final secureConfig = _sanitizeConfig(config);
-    final idx = _activeToasts.indexWhere((e) => e.id == id && !e.isDismissing);
-    if (idx == -1) return '';
+    final activeIdx =
+        _activeToasts.indexWhere((e) => e.id == id && !e.isDismissing);
+    final isActive = activeIdx != -1;
+    final entry = isActive
+        ? _activeToasts[activeIdx]
+        : _queuedToasts.where((e) => e.id == id).firstOrNull;
+    if (entry == null) return '';
 
-    final entry = _activeToasts[idx];
+    final secureConfig = ToastrValidator.normalizeConfig(config);
+    if (secureConfig == null) {
+      dismiss(id);
+      return '';
+    }
+
     if (entry.config.preventDuplicates) {
       _duplicateKeys.remove(entry.config.key);
     }
@@ -448,10 +459,13 @@ class ToastrService with WidgetsBindingObserver {
     if (secureConfig.preventDuplicates) {
       _duplicateKeys.add(secureConfig.key);
     }
+
+    // A queued toast starts its timer when it becomes visible.
+    if (!isActive) return id;
+
     if (secureConfig.enableHapticFeedback) {
       _triggerHaptic(secureConfig.hapticFeedbackType);
     }
-
     _startAutoDismissTimer(entry);
     _refreshContainer();
     return id;
@@ -534,14 +548,9 @@ class ToastrService with WidgetsBindingObserver {
     }
   }
 
-  ToastrConfig _sanitizeConfig(ToastrConfig config) =>
-      ToastrValidator.createSecureConfig(
-        type: config.type,
-        message: config.message,
-        title: config.title,
-        duration: config.duration,
-        baseConfig: config,
-      );
+  void _debugLog(String message) {
+    if (kDebugMode) debugPrint('Toastr: $message');
+  }
 
   void _triggerHaptic(HapticFeedbackType type) {
     switch (type) {

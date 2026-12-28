@@ -8,7 +8,7 @@ Toast notifications for Flutter with no `BuildContext` required, smooth animatio
 
 ```yaml
 dependencies:
-  toastr_flutter: ^2.7.0
+  toastr_flutter: ^2.8.0
 ```
 
 ```bash
@@ -71,8 +71,22 @@ Toastr.warning(
 );
 ```
 
-For colors, animations, actions, custom content, gestures, and every other
-advanced setting, use `Toastr.custom(ToastrConfig(...))`.
+Add a button with `action`:
+
+```dart
+Toastr.success(
+  'Message deleted',
+  action: ToastrAction(label: 'Undo', onPressed: restore),
+);
+```
+
+The close button is off by default. Turn it on for one toast with
+`showCloseButton: true`, or for all of them with
+`Toastr.configure(showCloseButton: true)`.
+
+For colors, animations, custom content, gestures, and every other advanced
+setting, use `Toastr.custom(ToastrConfig(...))`. Anything the config does not
+set comes from `Toastr.configure()`.
 
 ## Styles
 
@@ -99,14 +113,13 @@ Toastr.configure(style: ToastrStyle.filled, theme: ToastrTheme.light);
 ```
 
 `useTypeColors` still works: `true` selects `filled` and `false` selects
-`translucent`. Toasts built with `Toastr.custom(ToastrConfig(...))` do not read
-the global configuration, so set `style` on them directly.
+`translucent`.
 
 ## Coming from fluttertoast
 
 | fluttertoast | toastr_flutter |
 | --- | --- |
-| `Fluttertoast.showToast(msg: 'Hi')` | `Toastr.blank('Hi')` |
+| `Fluttertoast.showToast(msg: 'Hi')` | `Toastr.show('Hi')` |
 | `gravity: ToastGravity.TOP` | `position: ToastrPosition.topCenter` |
 | `timeInSecForIosWeb: 3` | `duration: const Duration(seconds: 3)` |
 | `backgroundColor`, `textColor` | `Toastr.custom(ToastrConfig(...))` |

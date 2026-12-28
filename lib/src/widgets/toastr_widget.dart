@@ -67,12 +67,12 @@ class _ToastrWidgetState extends State<ToastrWidget>
   late AnimationController _enterController;
   late Animation<double> _enterScale;
   late Animation<double> _enterOpacity;
-  late Animation<double> _enterTranslateY;
+  late Animation<Offset> _enterOffset;
 
   late AnimationController _exitController;
   late Animation<double> _exitScale;
   late Animation<double> _exitOpacity;
-  late Animation<double> _exitTranslateY;
+  late Animation<Offset> _exitOffset;
 
   late AnimationController _progressController;
   late Animation<double> _progressAnimation;
@@ -155,17 +155,17 @@ class _ToastrWidgetState extends State<ToastrWidget>
 
     if (oldWidget.config.showDuration != widget.config.showDuration ||
         oldWidget.config.showEasing != widget.config.showEasing ||
+        oldWidget.config.showMethod != widget.config.showMethod ||
         oldWidget.config.position != widget.config.position) {
-      _enterController.duration =
-          _disableAnimations ? Duration.zero : widget.config.showDuration;
+      _enterController.duration = _enterDuration;
       _buildEnterAnimations(factor);
     }
 
     if (oldWidget.config.hideDuration != widget.config.hideDuration ||
         oldWidget.config.hideEasing != widget.config.hideEasing ||
+        oldWidget.config.hideMethod != widget.config.hideMethod ||
         oldWidget.config.position != widget.config.position) {
-      _exitController.duration =
-          _disableAnimations ? Duration.zero : widget.config.hideDuration;
+      _exitController.duration = _exitDuration;
       _buildExitAnimations(factor);
     }
 
@@ -218,10 +218,8 @@ class _ToastrWidgetState extends State<ToastrWidget>
   }
 
   void _syncAnimationDurations() {
-    _enterController.duration =
-        _disableAnimations ? Duration.zero : widget.config.showDuration;
-    _exitController.duration =
-        _disableAnimations ? Duration.zero : widget.config.hideDuration;
+    _enterController.duration = _enterDuration;
+    _exitController.duration = _exitDuration;
     _iconCircleController.duration =
         _disableAnimations ? Duration.zero : const Duration(milliseconds: 300);
     _checkmarkController.duration =
@@ -234,6 +232,16 @@ class _ToastrWidgetState extends State<ToastrWidget>
         _disableAnimations ? Duration.zero : const Duration(milliseconds: 300);
   }
 
+  Duration get _enterDuration =>
+      _disableAnimations || widget.config.showMethod == ToastrShowMethod.show
+          ? Duration.zero
+          : widget.config.showDuration;
+
+  Duration get _exitDuration =>
+      _disableAnimations || widget.config.hideMethod == ToastrHideMethod.hide
+          ? Duration.zero
+          : widget.config.hideDuration;
+
   void _buildEnterAnimations(double factor) {
     final enterCurve = widget.config.showEasing;
     _enterScale = Tween<double>(begin: 0.96, end: 1.0).animate(
@@ -242,9 +250,16 @@ class _ToastrWidgetState extends State<ToastrWidget>
     _enterOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _enterController, curve: enterCurve),
     );
-    _enterTranslateY = Tween<double>(
-      begin: factor * -12.0,
-      end: 0.0,
+    _enterOffset = Tween<Offset>(
+      begin: switch (widget.config.showMethod) {
+        ToastrShowMethod.fadeIn => Offset(0, factor * -12),
+        ToastrShowMethod.slideDown => const Offset(0, -100),
+        ToastrShowMethod.slideUp => const Offset(0, 100),
+        ToastrShowMethod.slideLeft => const Offset(100, 0),
+        ToastrShowMethod.slideRight => const Offset(-100, 0),
+        ToastrShowMethod.show => Offset.zero,
+      },
+      end: Offset.zero,
     ).animate(CurvedAnimation(parent: _enterController, curve: enterCurve));
   }
 
@@ -256,9 +271,16 @@ class _ToastrWidgetState extends State<ToastrWidget>
     _exitOpacity = Tween<double>(begin: 1.0, end: 0.0).animate(
       CurvedAnimation(parent: _exitController, curve: exitCurve),
     );
-    _exitTranslateY = Tween<double>(
-      begin: 0.0,
-      end: factor * -150.0,
+    _exitOffset = Tween<Offset>(
+      begin: Offset.zero,
+      end: switch (widget.config.hideMethod) {
+        ToastrHideMethod.fadeOut => Offset(0, factor * -150),
+        ToastrHideMethod.slideUp => const Offset(0, -150),
+        ToastrHideMethod.slideDown => const Offset(0, 150),
+        ToastrHideMethod.slideLeft => const Offset(-150, 0),
+        ToastrHideMethod.slideRight => const Offset(150, 0),
+        ToastrHideMethod.hide => Offset.zero,
+      },
     ).animate(CurvedAnimation(parent: _exitController, curve: exitCurve));
   }
 
@@ -267,13 +289,13 @@ class _ToastrWidgetState extends State<ToastrWidget>
     final factor = isTop ? 1.0 : -1.0;
 
     _enterController = AnimationController(
-      duration: widget.config.showDuration,
+      duration: _enterDuration,
       vsync: this,
     );
     _buildEnterAnimations(factor);
 
     _exitController = AnimationController(
-      duration: widget.config.hideDuration,
+      duration: _exitDuration,
       vsync: this,
     );
     _buildExitAnimations(factor);
@@ -1054,22 +1076,23 @@ class _ToastrWidgetState extends State<ToastrWidget>
                                     ),
                                     SizedBox(height: isCompact ? 1 : 2),
                                   ],
-                                  Text(
-                                    widget.config.message,
-                                    style: TextStyle(
-                                      fontSize: messageFontSize,
-                                      fontWeight: FontWeight.w400,
-                                      color: messageColor,
-                                      height: 1.3,
-                                      decoration: TextDecoration.none,
-                                    )
-                                        .merge(widget.config.messageStyle)
-                                        .copyWith(
-                                          color: widget
-                                                  .config.messageStyle?.color ??
-                                              messageColor,
-                                        ),
-                                  ),
+                                  if (widget.config.message.isNotEmpty)
+                                    Text(
+                                      widget.config.message,
+                                      style: TextStyle(
+                                        fontSize: messageFontSize,
+                                        fontWeight: FontWeight.w400,
+                                        color: messageColor,
+                                        height: 1.3,
+                                        decoration: TextDecoration.none,
+                                      )
+                                          .merge(widget.config.messageStyle)
+                                          .copyWith(
+                                            color: widget.config.messageStyle
+                                                    ?.color ??
+                                                messageColor,
+                                          ),
+                                    ),
                                 ],
                               ),
                         ),
@@ -1106,7 +1129,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
           return Opacity(
             opacity: _enterOpacity.value.clamp(0.0, 1.0),
             child: Transform.translate(
-              offset: Offset(0, _enterTranslateY.value),
+              offset: _enterOffset.value,
               child: Transform.scale(
                 scale: _enterScale.value,
                 child: child,
@@ -1133,7 +1156,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
           builder: (context, child) => Opacity(
             opacity: _exitOpacity.value.clamp(0.0, 1.0),
             child: Transform.translate(
-              offset: Offset(0, _exitTranslateY.value),
+              offset: _exitOffset.value,
               child: Transform.scale(
                 scale: _exitScale.value,
                 child: child,
@@ -1165,7 +1188,9 @@ class _ToastrWidgetState extends State<ToastrWidget>
     if (widget.config.title != null) {
       parts.add(widget.config.title!);
     }
-    parts.add(widget.config.message);
+    if (widget.config.message.isNotEmpty) {
+      parts.add(widget.config.message);
+    }
     if (widget.config.action != null) {
       parts.add('Action: ${widget.config.action!.label}');
     }

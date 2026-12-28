@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0] - 2026-12-28
+
+### Added
+
+- `action` in every preset: `Toastr.success('Deleted', action: ...)`.
+- `ToastrConfig.withDefaults()`.
+
+### Changed
+
+- `Toastr.custom()` now uses the values of `Toastr.configure()` for everything
+  the config does not set. Custom toasts without a `position` now appear at the
+  bottom center, like the presets.
+- `Toastr.show()` shows a neutral toast. It no longer guesses the type from
+  English words; pass `type` to choose one.
+- The close button is always opt-in: `Toastr.promise` no longer forces it on
+  errors.
+
+### Fixed
+
+- Showing a toast never throws because of its text or durations. Messages that
+  look like HTML are shown as is, and out-of-range durations are clamped.
+- A promise that settled while its loading toast was queued left that toast on
+  screen forever.
+- The result of a promise is shown even if the loading toast was dismissed.
+- `showMethod` and `hideMethod` now control the animation.
+
+### Deprecated
+
+- `extendedTimeout`, `stackOverlap`, and `showCircularProgress`, which never had
+  any effect.
+
 ## [2.7.0] - 2026-12-28
 
 ### Added
