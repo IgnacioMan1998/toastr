@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-28
+
+### Added
+
+- **`ToastrStyle`**: `card`, `filled`, and `translucent` surfaces, available in
+  `ToastrConfig` and `Toastr.configure()`.
+- README guide for projects coming from `fluttertoast`.
+
+### Changed
+
+- **New default look**: toasts use `ToastrStyle.card`, a neutral surface with a
+  colored type icon. Use `Toastr.configure(style: ToastrStyle.filled)` to keep
+  the previous solid colors.
+- The default theme is now `ToastrTheme.system`.
+- `useTypeColors` is now a shorthand for `style`.
+
+### Fixed
+
+- Low contrast of the message under a title in filled toasts.
+- Low contrast of the close icon on light surfaces.
+- Text color now adapts to a custom `backgroundColor` in card and blank toasts.
+
 ## [2.6.0] - 2026-12-20
 
 ### Added

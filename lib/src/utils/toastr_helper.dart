@@ -440,6 +440,7 @@ class Toastr {
     ToastrIconTheme? iconTheme,
     TextStyle? titleStyle,
     TextStyle? messageStyle,
+    ToastrStyle? style,
     bool? useTypeColors,
     bool? showTypeIcons,
     int? maxVisible,
@@ -473,6 +474,7 @@ class Toastr {
       iconTheme: iconTheme,
       titleStyle: titleStyle,
       messageStyle: messageStyle,
+      style: style,
       useTypeColors: useTypeColors,
       showTypeIcons: showTypeIcons,
     );

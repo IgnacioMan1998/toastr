@@ -6,6 +6,7 @@ export 'src/models/toastr_config.dart'
         ToastrPosition,
         ToastrShowMethod,
         ToastrHideMethod,
+        ToastrStyle,
         ToastrTheme,
         SwipeDismissDirection,
         HapticFeedbackType,

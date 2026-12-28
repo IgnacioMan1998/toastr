@@ -1,10 +1,13 @@
 name: toastr_flutter
-description: A highly customizable Flutter package for displaying beautiful toast notifications with smooth animations, multiple types, and flexible positioning. Zero setup — just install and use.
-version: 2.6.0
+description: Customizable toast notifications for Flutter without BuildContext. Includes queues, a Promise API, smooth animations and flexible positioning.
+version: 2.7.0
 homepage: https://github.com/IgnacioMan1998/toastr
 repository: https://github.com/IgnacioMan1998/toastr
 issue_tracker: https://github.com/IgnacioMan1998/toastr/issues
 documentation: https://github.com/IgnacioMan1998/toastr#readme
+
+funding:
+  - https://ko-fi.com/ignaciomanchu
 
 topics:
   - toast

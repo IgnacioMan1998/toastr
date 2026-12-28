@@ -52,8 +52,8 @@ class _ToastrDemoScreenState extends State<ToastrDemoScreen> {
 
   bool _showProgressBar = false;
   bool _showCloseButton = false;
-  bool _useTypeColors = true;
-  bool _showTypeIcons = false;
+  ToastrStyle _style = ToastrStyle.card;
+  bool _showTypeIcons = true;
   bool _compact = false;
   bool _preventDuplicates = false;
   SwipeDismissDirection _swipeDismissDirection =
@@ -76,7 +76,7 @@ class _ToastrDemoScreenState extends State<ToastrDemoScreen> {
           : const Duration(milliseconds: 100),
       showProgressBar: _showProgressBar,
       showCloseButton: _showCloseButton,
-      useTypeColors: _useTypeColors,
+      style: _style,
       showTypeIcons: _showTypeIcons,
       compact: _compact,
       preventDuplicates: _preventDuplicates,
@@ -95,8 +95,18 @@ class _ToastrDemoScreenState extends State<ToastrDemoScreen> {
       ToastrType.error => const Color(0xFFC24141),
       ToastrType.warning => const Color(0xFF9A6700),
       ToastrType.info => const Color(0xFF2563A8),
-      _ => const Color(0xCC000000),
+      _ => const Color(0xFF475569),
     };
+    final isDark = theme.brightness == Brightness.dark;
+    final previewSurface = switch (_style) {
+      ToastrStyle.card =>
+        isDark ? const Color(0xFF1C1917) : const Color(0xFFFFFFFF),
+      ToastrStyle.filled => previewColor,
+      ToastrStyle.translucent => const Color(0xCC000000),
+    };
+    final previewText = _style == ToastrStyle.card && !isDark
+        ? const Color(0xFF1E293B)
+        : Colors.white;
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -346,19 +356,17 @@ class _ToastrDemoScreenState extends State<ToastrDemoScreen> {
                           vertical: _compact ? 10 : 14,
                         ),
                         decoration: BoxDecoration(
-                          color: _useTypeColors
-                              ? previewColor
-                              : const Color(0xCC000000),
+                          color: previewSurface,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.3),
+                            color: previewText.withValues(alpha: 0.2),
                           ),
                         ),
                         child: Text(
                           _messageController.text.isEmpty
                               ? 'Sample notification'
                               : _messageController.text,
-                          style: const TextStyle(color: Colors.white),
+                          style: TextStyle(color: previewText),
                         ),
                       ),
                     ],
@@ -487,15 +495,17 @@ class _ToastrDemoScreenState extends State<ToastrDemoScreen> {
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                       ),
-                      SwitchListTile(
-                        title: const Text('Use type colors'),
-                        subtitle: const Text(
-                          'Apply the type color to the toast background',
-                        ),
-                        value: _useTypeColors,
-                        onChanged: (v) => setState(() => _useTypeColors = v),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
+                      SegmentedButton<ToastrStyle>(
+                        segments: [
+                          for (final style in ToastrStyle.values)
+                            ButtonSegment(
+                              value: style,
+                              label: Text(style.name),
+                            ),
+                        ],
+                        selected: {_style},
+                        onSelectionChanged: (v) =>
+                            setState(() => _style = v.first),
                       ),
                       SwitchListTile(
                         title: const Text('Show type icons'),

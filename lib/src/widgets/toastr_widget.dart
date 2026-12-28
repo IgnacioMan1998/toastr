@@ -511,6 +511,26 @@ class _ToastrWidgetState extends State<ToastrWidget>
     }
   }
 
+  bool get _isBlank => widget.config.type == ToastrType.blank;
+
+  /// Neutral surface: the card style, plus blank toasts in every style.
+  bool get _isCard => _isBlank || widget.config.style == ToastrStyle.card;
+
+  bool get _isFilled => !_isBlank && widget.config.style == ToastrStyle.filled;
+
+  /// Whether the card surface is dark. A custom background decides by its own
+  /// brightness, so text and icons stay readable on any color.
+  bool _isDarkSurface(BuildContext context) {
+    final decoration = widget.config.containerDecoration;
+    final color =
+        decoration != null ? decoration.color : widget.config.backgroundColor;
+    if (color != null) {
+      return ThemeData.estimateBrightnessForColor(color) == Brightness.dark;
+    }
+    if (decoration?.gradient != null && !_isBlank) return true;
+    return _isDarkTheme(context);
+  }
+
   // --- Icon builders ---
 
   Widget _buildIcon(bool isDark) {
@@ -543,7 +563,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
         child: Center(
           child: _LoaderIcon(
             primary: _iconPrimary(isDark),
-            secondary: _iconSecondary(),
+            secondary: _iconSecondary(isDark),
           ),
         ),
       );
@@ -606,7 +626,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
                       painter: _AnimatedCheckPaint(
                         widthFactor: _checkmarkWidth.value,
                         heightFactor: _checkmarkHeight.value,
-                        color: _iconSecondary(),
+                        color: _iconSecondary(isDark),
                       ),
                     ),
                   ),
@@ -645,7 +665,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
                             width: 12,
                             height: 2,
                             decoration: BoxDecoration(
-                              color: _iconSecondary(),
+                              color: _iconSecondary(isDark),
                               borderRadius: BorderRadius.circular(3),
                             ),
                           ),
@@ -664,7 +684,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
                               width: 12,
                               height: 2,
                               decoration: BoxDecoration(
-                                color: _iconSecondary(),
+                                color: _iconSecondary(isDark),
                                 borderRadius: BorderRadius.circular(3),
                               ),
                             ),
@@ -693,7 +713,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
           child: Icon(
             Icons.priority_high_rounded,
             size: 14,
-            color: _iconSecondary(),
+            color: _iconSecondary(isDark),
           ),
         );
       case ToastrType.info:
@@ -707,7 +727,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
           child: Icon(
             Icons.info_outline_rounded,
             size: 14,
-            color: _iconSecondary(),
+            color: _iconSecondary(isDark),
           ),
         );
       default:
@@ -736,10 +756,10 @@ class _ToastrWidgetState extends State<ToastrWidget>
     );
   }
 
-  Widget _buildProgressBar(bool isDark, bool isBlank) {
+  Widget _buildProgressBar(bool isDark) {
     if (!widget.config.showProgressBar) return const SizedBox.shrink();
 
-    final trackColor = isDark || !isBlank
+    final trackColor = isDark || !_isCard
         ? Colors.white.withValues(alpha: 0.2)
         : const Color(0xFFE5E7EB);
 
@@ -772,8 +792,9 @@ class _ToastrWidgetState extends State<ToastrWidget>
     if (widget.config.iconTheme?.primary != null) {
       return widget.config.iconTheme!.primary!;
     }
-    if (widget.config.useTypeColors && widget.config.type != ToastrType.blank) {
-      return Colors.white;
+    if (_isFilled) return Colors.white;
+    if (_isCard && !_isBlank) {
+      return isDark ? _typeColorOnDark() : _typeColor();
     }
     if (isDark) {
       return const Color(0xFFA8A29E);
@@ -798,12 +819,32 @@ class _ToastrWidgetState extends State<ToastrWidget>
     }
   }
 
-  Color _iconSecondary() {
+  /// Lighter variants of [_typeColor] that stay readable on a dark surface.
+  Color _typeColorOnDark() {
+    switch (widget.config.type) {
+      case ToastrType.success:
+        return const Color(0xFF6FCF7C);
+      case ToastrType.error:
+        return const Color(0xFFF28B82);
+      case ToastrType.warning:
+        return const Color(0xFFF2C14E);
+      case ToastrType.info:
+        return const Color(0xFF7DB4F0);
+      case ToastrType.loading:
+      case ToastrType.blank:
+        return const Color(0xFFA8A29E);
+    }
+  }
+
+  Color _iconSecondary(bool isDark) {
     if (widget.config.iconTheme?.secondary != null) {
       return widget.config.iconTheme!.secondary!;
     }
-    if (widget.config.useTypeColors && widget.config.type != ToastrType.blank) {
-      return _typeColor();
+    if (_isFilled) return _typeColor();
+    if (_isCard && isDark) {
+      return widget.config.type == ToastrType.loading
+          ? const Color(0xFF3F3B37)
+          : const Color(0xFF1C1917);
     }
     switch (widget.config.type) {
       case ToastrType.loading:
@@ -820,9 +861,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = _isDarkTheme(context);
-    final isBlank = widget.config.type == ToastrType.blank;
-    final isColorized = widget.config.useTypeColors && !isBlank;
+    final isDark = _isCard ? _isDarkSurface(context) : _isDarkTheme(context);
     final isCompact = widget.config.compact;
 
     final Color defaultBgColor;
@@ -830,14 +869,14 @@ class _ToastrWidgetState extends State<ToastrWidget>
     final Color borderColor;
     final Color closeColor;
 
-    if (isBlank) {
+    if (_isCard) {
       defaultBgColor =
           isDark ? const Color(0xFF1C1917) : const Color(0xFFFFFFFF);
       defaultTextColor =
           isDark ? const Color(0xFFF5F5F4) : const Color(0xFF1E293B);
       borderColor = isDark ? const Color(0xFF3F3B37) : const Color(0xFFE2E8F0);
-      closeColor = isDark ? const Color(0xFFA8A29E) : const Color(0xFFCBD5E1);
-    } else if (isColorized) {
+      closeColor = isDark ? const Color(0xFFA8A29E) : const Color(0xFF64748B);
+    } else if (_isFilled) {
       defaultBgColor = _typeColor();
       defaultTextColor = Colors.white;
       borderColor = Colors.white.withValues(alpha: isDark ? 0.24 : 0.32);
@@ -856,6 +895,16 @@ class _ToastrWidgetState extends State<ToastrWidget>
 
     final bgColor = widget.config.backgroundColor ?? defaultBgColor;
     final textColor = widget.config.textColor ?? defaultTextColor;
+
+    // The message is softer than the title only where contrast allows it.
+    final Color messageColor;
+    if (widget.config.title == null || _isFilled) {
+      messageColor = textColor;
+    } else if (_isCard && widget.config.textColor == null) {
+      messageColor = isDark ? const Color(0xFFC4BEB9) : const Color(0xFF475569);
+    } else {
+      messageColor = textColor.withValues(alpha: 0.75);
+    }
 
     final swipeDir = widget.config.swipeDismissDirection;
     final canSwipeH = widget.config.dismissible &&
@@ -1010,9 +1059,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
                                     style: TextStyle(
                                       fontSize: messageFontSize,
                                       fontWeight: FontWeight.w400,
-                                      color: widget.config.title != null
-                                          ? textColor.withValues(alpha: 0.75)
-                                          : textColor,
+                                      color: messageColor,
                                       height: 1.3,
                                       decoration: TextDecoration.none,
                                     )
@@ -1020,11 +1067,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
                                         .copyWith(
                                           color: widget
                                                   .config.messageStyle?.color ??
-                                              (widget.config.title != null
-                                                  ? textColor.withValues(
-                                                      alpha: 0.75,
-                                                    )
-                                                  : textColor),
+                                              messageColor,
                                         ),
                                   ),
                                 ],
@@ -1037,7 +1080,7 @@ class _ToastrWidgetState extends State<ToastrWidget>
                     ],
                   ),
                 ),
-                _buildProgressBar(isDark, isBlank),
+                _buildProgressBar(isDark),
               ],
             ),
           ),

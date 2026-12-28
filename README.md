@@ -8,7 +8,7 @@ Toast notifications for Flutter with no `BuildContext` required, smooth animatio
 
 ```yaml
 dependencies:
-  toastr_flutter: ^2.6.0
+  toastr_flutter: ^2.7.0
 ```
 
 ```bash
@@ -74,24 +74,50 @@ Toastr.warning(
 For colors, animations, actions, custom content, gestures, and every other
 advanced setting, use `Toastr.custom(ToastrConfig(...))`.
 
-## Migration
+## Styles
 
-This release updates the default presentation to make notifications easier to
-scan: semantic types use full-color surfaces, built-in type icons are opt-in,
-and toasts are shown one at a time by default.
-
-If your app relied on the previous appearance, make the choice explicit:
+| Style | Look |
+| --- | --- |
+| `ToastrStyle.card` (default) | Neutral surface with a colored icon. Follows the app's light or dark theme. |
+| `ToastrStyle.filled` | The type color fills the toast. |
+| `ToastrStyle.translucent` | Translucent black surface. |
 
 ```dart
-Toastr.configure(
-  useTypeColors: false, // Keep the translucent-black surface.
-  showTypeIcons: true,  // Restore built-in type icons.
-  theme: ToastrTheme.system, // Auto-adapt to light/dark ThemeData.
-);
+Toastr.configure(style: ToastrStyle.filled);
 
 // Reset all global defaults (including nullable overrides like margin).
 Toastr.resetConfig();
 ```
+
+### Upgrading from 2.6
+
+The default style is now `card`, type icons are shown with it, and the default
+theme is `ToastrTheme.system`. To keep the previous look:
+
+```dart
+Toastr.configure(style: ToastrStyle.filled, theme: ToastrTheme.light);
+```
+
+`useTypeColors` still works: `true` selects `filled` and `false` selects
+`translucent`. Toasts built with `Toastr.custom(ToastrConfig(...))` do not read
+the global configuration, so set `style` on them directly.
+
+## Coming from fluttertoast
+
+| fluttertoast | toastr_flutter |
+| --- | --- |
+| `Fluttertoast.showToast(msg: 'Hi')` | `Toastr.blank('Hi')` |
+| `gravity: ToastGravity.TOP` | `position: ToastrPosition.topCenter` |
+| `timeInSecForIosWeb: 3` | `duration: const Duration(seconds: 3)` |
+| `backgroundColor`, `textColor` | `Toastr.custom(ToastrConfig(...))` |
+| `FToast().init(context)` + `showToast(child: ...)` | `Toastr.custom(ToastrConfig(content: ...))` |
+| `Fluttertoast.cancel()` | `Toastr.clearAll()` |
+
+Toasts are drawn by Flutter, so they look the same on Android, iOS, web, macOS,
+Windows and Linux. They are only visible while your app is on screen: if you
+need a native Android toast that shows over other apps, use `fluttertoast`.
+
+## Queue
 
 When several notifications are created together, choose their handling policy:
 
@@ -116,8 +142,6 @@ Toastr.custom(
     type: ToastrType.error,
     message: 'Payment failed',
     title: 'Try again',
-    useTypeColors: false,
-    showTypeIcons: true,
     action: ToastrAction(
       label: 'Retry',
       onPressed: retryPayment,

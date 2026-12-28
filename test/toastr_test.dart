@@ -23,8 +23,9 @@ void main() {
       expect(config.showCloseButton, isFalse);
       expect(config.dismissible, isTrue);
       expect(config.preventDuplicates, isFalse);
-      expect(config.useTypeColors, isTrue);
-      expect(config.showTypeIcons, isFalse);
+      expect(config.style, ToastrStyle.card);
+      expect(config.useTypeColors, isFalse);
+      expect(config.showTypeIcons, isTrue);
     });
 
     test('copyWith preserves unchanged values', () {
@@ -59,7 +60,7 @@ void main() {
       expect(copy.showCloseButton, isTrue);
       expect(copy.showProgressBar, isTrue);
       expect(copy.position, ToastrPosition.bottomCenter);
-      expect(copy.useTypeColors, isTrue);
+      expect(copy.style, ToastrStyle.card);
     });
 
     test('copyWith overrides useTypeColors', () {
@@ -67,8 +68,17 @@ void main() {
         type: ToastrType.success,
         message: 'Saved',
       );
-      final copy = original.copyWith(useTypeColors: true);
-      expect(copy.useTypeColors, isTrue);
+      final filled = original.copyWith(useTypeColors: true);
+      expect(filled.style, ToastrStyle.filled);
+      expect(filled.showTypeIcons, isFalse);
+      expect(filled.copyWith(message: 'Again').style, ToastrStyle.filled);
+
+      final translucent = original.copyWith(useTypeColors: false);
+      expect(translucent.style, ToastrStyle.translucent);
+      expect(
+        translucent.copyWith(style: ToastrStyle.card).style,
+        ToastrStyle.card,
+      );
     });
 
     test('key generates correct duplicate key', () {
@@ -477,11 +487,15 @@ void main() {
       expect(find.byIcon(Icons.close_rounded), findsNothing);
     });
 
-    testWidgets('does not render standard icons for toast types',
+    testWidgets('filled style does not render type icons by default',
         (tester) async {
       for (final type in ToastrType.values) {
         await tester.pumpWidget(buildTestWidget(
-          config: ToastrConfig(type: type, message: 'Test'),
+          config: ToastrConfig(
+            type: type,
+            message: 'Test',
+            style: ToastrStyle.filled,
+          ),
         ));
         await tester.pump(const Duration(milliseconds: 150));
         expect(find.byIcon(Icons.priority_high_rounded), findsNothing);
@@ -637,7 +651,7 @@ void main() {
       expect(config.margin, isNull);
       expect(config.accentColor, isNull);
       expect(config.containerDecoration, isNull);
-      expect(config.theme, ToastrTheme.light);
+      expect(config.theme, ToastrTheme.system);
       expect(config.reverseOrder, isFalse);
     });
 
@@ -703,12 +717,79 @@ void main() {
           ),
         );
 
-    testWidgets('semantic types use their color background in dark theme',
+    BoxDecoration surfaceOf(WidgetTester tester) => tester
+        .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+        .first
+        .decoration! as BoxDecoration;
+
+    Color? textColorOf(WidgetTester tester, String text) =>
+        tester.widget<Text>(find.text(text)).style?.color;
+
+    testWidgets('card style is neutral and shows the type icon',
+        (tester) async {
+      await tester.pumpWidget(buildApp(
+        config: const ToastrConfig(
+          type: ToastrType.info,
+          title: 'Title',
+          message: 'Message',
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(surfaceOf(tester).color, const Color(0xFFFFFFFF));
+      expect(find.byIcon(Icons.info_outline_rounded), findsOneWidget);
+      expect(textColorOf(tester, 'Title'), const Color(0xFF1E293B));
+      expect(textColorOf(tester, 'Message'), const Color(0xFF475569));
+    });
+
+    testWidgets('card style uses a dark surface in dark theme', (tester) async {
+      await tester.pumpWidget(buildApp(
+        config: const ToastrConfig(
+          type: ToastrType.success,
+          message: 'Message',
+          theme: ToastrTheme.dark,
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(surfaceOf(tester).color, const Color(0xFF1C1917));
+      expect(textColorOf(tester, 'Message'), const Color(0xFFF5F5F4));
+    });
+
+    testWidgets('card text stays readable on a custom dark background',
+        (tester) async {
+      await tester.pumpWidget(buildApp(
+        config: const ToastrConfig(
+          type: ToastrType.success,
+          message: 'Message',
+          backgroundColor: Color(0xFF4C1D95),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(textColorOf(tester, 'Message'), const Color(0xFFF5F5F4));
+    });
+
+    testWidgets('translucent style keeps the black surface', (tester) async {
+      await tester.pumpWidget(buildApp(
+        config: const ToastrConfig(
+          type: ToastrType.success,
+          message: 'Message',
+          useTypeColors: false,
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(surfaceOf(tester).color, const Color(0xCC000000));
+    });
+
+    testWidgets('filled style uses the type color in dark theme',
         (tester) async {
       await tester.pumpWidget(buildApp(
         config: const ToastrConfig(
           type: ToastrType.success,
           message: 'Dark toast',
+          style: ToastrStyle.filled,
           theme: ToastrTheme.dark,
         ),
       ));
@@ -1213,7 +1294,8 @@ void main() {
         duration: const Duration(seconds: 12),
         margin: const EdgeInsets.all(24),
         borderRadius: BorderRadius.circular(20),
-        theme: ToastrTheme.system,
+        theme: ToastrTheme.dark,
+        style: ToastrStyle.filled,
         compact: true,
         maxVisible: 4,
         queueStrategy: ToastrQueueStrategy.dropOldest,
@@ -1225,7 +1307,7 @@ void main() {
       expect(Toastr.defaultConfig.duration, const Duration(seconds: 5));
       expect(Toastr.defaultConfig.margin, isNull);
       expect(Toastr.defaultConfig.borderRadius, isNull);
-      expect(Toastr.defaultConfig.theme, ToastrTheme.light);
+      expect(Toastr.defaultConfig.theme, ToastrTheme.system);
       expect(Toastr.defaultConfig.compact, isFalse);
       expect(ToastrService.instance.maxVisible, 1);
       expect(ToastrService.instance.queueStrategy, ToastrQueueStrategy.queue);

@@ -32,8 +32,9 @@ class ToastrConfig {
     this.customIcon,
     this.backgroundColor,
     this.textColor,
-    this.useTypeColors = true,
-    this.showTypeIcons = false,
+    ToastrStyle? style,
+    bool? useTypeColors,
+    bool? showTypeIcons,
     this.showDuration = const Duration(milliseconds: 300),
     this.hideDuration = const Duration(milliseconds: 400),
     this.position = ToastrPosition.topRight,
@@ -51,7 +52,7 @@ class ToastrConfig {
     this.margin,
     this.accentColor,
     this.containerDecoration,
-    this.theme = ToastrTheme.light,
+    this.theme = ToastrTheme.system,
     this.reverseOrder = false,
     this.action,
     this.enableHapticFeedback = false,
@@ -68,7 +69,13 @@ class ToastrConfig {
     this.iconTheme,
     this.titleStyle,
     this.messageStyle,
-  });
+  })  : style = style ??
+            (useTypeColors == null
+                ? ToastrStyle.card
+                : useTypeColors == true
+                    ? ToastrStyle.filled
+                    : ToastrStyle.translucent),
+        _showTypeIcons = showTypeIcons;
 
   /// The type of toastr notification
   final ToastrType type;
@@ -100,15 +107,22 @@ class ToastrConfig {
   /// Custom text color
   final Color? textColor;
 
+  /// Visual style of the toast surface. Defaults to [ToastrStyle.card].
+  final ToastrStyle style;
+
   /// Whether the toast type's color is applied to the whole toast surface.
   ///
-  /// Enabled by default for semantic toast types. Set to `false` for the
-  /// translucent black surface.
-  final bool useTypeColors;
+  /// Shorthand for [style]: passing `true` selects [ToastrStyle.filled] and
+  /// `false` selects [ToastrStyle.translucent]. An explicit [style] wins.
+  bool get useTypeColors => style == ToastrStyle.filled;
+
+  final bool? _showTypeIcons;
 
   /// Whether to show the built-in icon for success, error, warning, and info
-  /// toasts. Disabled by default.
-  final bool showTypeIcons;
+  /// toasts.
+  ///
+  /// When not set, icons are shown only with [ToastrStyle.card].
+  bool get showTypeIcons => _showTypeIcons ?? style == ToastrStyle.card;
 
   /// Animation duration for show
   final Duration showDuration;
@@ -233,6 +247,7 @@ class ToastrConfig {
     Widget? customIcon,
     Color? backgroundColor,
     Color? textColor,
+    ToastrStyle? style,
     bool? useTypeColors,
     bool? showTypeIcons,
     Duration? showDuration,
@@ -283,8 +298,9 @@ class ToastrConfig {
         customIcon: customIcon ?? this.customIcon,
         backgroundColor: backgroundColor ?? this.backgroundColor,
         textColor: textColor ?? this.textColor,
-        useTypeColors: useTypeColors ?? this.useTypeColors,
-        showTypeIcons: showTypeIcons ?? this.showTypeIcons,
+        style: style ?? (useTypeColors == null ? this.style : null),
+        useTypeColors: useTypeColors,
+        showTypeIcons: showTypeIcons ?? _showTypeIcons,
         showDuration: showDuration ?? this.showDuration,
         hideDuration: hideDuration ?? this.hideDuration,
         position: position ?? this.position,
@@ -391,6 +407,18 @@ enum ToastrHideMethod {
 
   /// Simple hide animation
   hide,
+}
+
+/// Visual style of the toast surface
+enum ToastrStyle {
+  /// Neutral surface with a colored type icon. Adapts to light and dark themes.
+  card,
+
+  /// The type color fills the whole surface, with white text.
+  filled,
+
+  /// Translucent black surface with white text.
+  translucent,
 }
 
 /// Color theme for toast notifications
